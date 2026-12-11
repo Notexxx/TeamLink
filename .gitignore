@@ -1,0 +1,23 @@
+# Служебная папка агента Antigravity (личная, в общий Git не идёт)
+.agents/
+
+# Секреты и локальные переменные окружения
+.env
+deploy/.env
+deploy/certs/
+backups/
+
+# Gradle и артефакты сборки
+.gradle/
+build/
+**/build/
+local.properties
+
+# IntelliJ IDEA (личные настройки окна и кэш)
+.idea/
+*.iml
+
+# Логи и временные файлы ОС
+*.log
+.DS_Store
+Thumbs.db
