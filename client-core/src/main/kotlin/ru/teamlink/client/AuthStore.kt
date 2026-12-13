@@ -10,10 +10,14 @@ import ru.teamlink.shared.dto.LoginRequest
 import ru.teamlink.shared.model.Role
 import java.io.IOException
 
+class ClientSession internal constructor(val user: CurrentUser, internal val server: String, internal val token: String)
+
 internal sealed interface AuthState {
     data class SignedOut(val error: String? = null) : AuthState
     class SigningIn : AuthState
-    class SignedIn(val user: CurrentUser, val server: String, val token: String) : AuthState
+    class SignedIn(val user: CurrentUser, server: String, token: String) : AuthState {
+        val session = ClientSession(user, server, token)
+    }
 }
 
 internal class AuthStore(private val api: ApiClient, private val roles: Set<Role>) {

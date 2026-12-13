@@ -16,6 +16,8 @@ import ru.teamlink.shared.model.Role
 abstract class ClientApp(private val title: String, private val primary: Color) {
     protected abstract fun requiredRoles(): Set<Role>
 
+    protected open fun workspace(api: ApiClient, session: ClientSession, logout: () -> Unit): Screen? = null
+
     fun run() {
         val testMode = System.getenv("TEAMLINK_AUTH_MOCK") == "true"
         val api = if (testMode) TestApiClient() else KtorApiClient()
@@ -31,7 +33,15 @@ abstract class ClientApp(private val title: String, private val primary: Color) 
                         val login = remember { LoginScreen(api, auth, title, testMode) }
                         val state by auth.status.collectAsState()
                         when (val current = state) {
-                            is AuthState.SignedIn -> AccountPanel(title, current.user, auth::logout)
+                            is AuthState.SignedIn -> {
+                                val screen = remember(current) { workspace(api, current.session, auth::logout) }
+                                if (screen == null) {
+                                    AccountPanel(title, current.user, auth::logout)
+                                } else {
+                                    screen.Content()
+                                }
+                            }
+
                             else -> login.Content()
                         }
                     }

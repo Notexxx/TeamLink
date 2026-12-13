@@ -23,6 +23,7 @@ import java.io.IOException
 import java.net.URI
 
 interface ApiClient : AutoCloseable {
+    fun projects(session: ClientSession): ProjectApi
     suspend fun login(server: String, request: LoginRequest): LoginResponse
     suspend fun currentUser(server: String, token: String): CurrentUser
 }
@@ -44,6 +45,9 @@ internal class KtorApiClient : ApiClient {
 
     override suspend fun currentUser(server: String, token: String): CurrentUser =
         http.get(origin(server) + ApiPaths.ME) { bearerAuth(token) }.checkedBody()
+
+    override fun projects(session: ClientSession): ProjectApi =
+        KtorProjects(http, origin(session.server) + ApiPaths.PROJECTS, session.token)
 
     override fun close() = http.close()
 
