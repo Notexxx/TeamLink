@@ -26,7 +26,15 @@ dependencies {
     implementation(libs.kotlinx.coroutines.core)
     implementation(libs.kotlinx.coroutines.swing)
 
+    testImplementation(platform(libs.junit.bom))
+    testImplementation(libs.junit.jupiter)
+    testRuntimeOnly(libs.junit.platform.launcher)
+
     detektPlugins(libs.detekt.rules.ktlint.wrapper)
+}
+
+tasks.test {
+    useJUnitPlatform()
 }
 
 detekt {

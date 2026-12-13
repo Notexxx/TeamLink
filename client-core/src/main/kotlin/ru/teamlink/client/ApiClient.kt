@@ -1,0 +1,86 @@
+package ru.teamlink.client
+
+import io.ktor.client.HttpClient
+import io.ktor.client.call.body
+import io.ktor.client.engine.cio.CIO
+import io.ktor.client.plugins.HttpTimeout
+import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
+import io.ktor.client.request.bearerAuth
+import io.ktor.client.request.get
+import io.ktor.client.request.post
+import io.ktor.client.request.setBody
+import io.ktor.client.statement.HttpResponse
+import io.ktor.http.ContentType
+import io.ktor.http.HttpStatusCode
+import io.ktor.http.contentType
+import io.ktor.serialization.kotlinx.json.json
+import kotlinx.serialization.json.Json
+import ru.teamlink.shared.api.ApiPaths
+import ru.teamlink.shared.dto.CurrentUser
+import ru.teamlink.shared.dto.LoginRequest
+import ru.teamlink.shared.dto.LoginResponse
+import java.io.IOException
+import java.net.URI
+
+interface ApiClient : AutoCloseable {
+    suspend fun login(server: String, request: LoginRequest): LoginResponse
+    suspend fun currentUser(server: String, token: String): CurrentUser
+}
+
+internal class LoginFailure(val reason: String) : IOException(reason)
+
+internal class KtorApiClient : ApiClient {
+    private val http = HttpClient(CIO) {
+        followRedirects = false
+        install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
+        install(HttpTimeout) { requestTimeoutMillis = LOGIN_TIMEOUT_MS }
+    }
+
+    override suspend fun login(server: String, request: LoginRequest): LoginResponse =
+        http.post(origin(server) + ApiPaths.LOGIN) {
+            contentType(ContentType.Application.Json)
+            setBody(request)
+        }.checkedBody()
+
+    override suspend fun currentUser(server: String, token: String): CurrentUser =
+        http.get(origin(server) + ApiPaths.ME) { bearerAuth(token) }.checkedBody()
+
+    override fun close() = http.close()
+
+    private fun origin(input: String): String {
+        val uri = runCatching { URI(input.trim()) }.getOrNull()
+        if (uri == null || !uri.isServerOrigin() || !uri.isSecureOrLocal()) {
+            throw LoginFailure("Укажите HTTPS-адрес сервера или http://localhost:8080")
+        }
+        return uri.toString().removeSuffix("/")
+    }
+
+    private fun URI.isServerOrigin(): Boolean {
+        val plainHost = host != null && rawUserInfo == null && port in -1..MAX_PORT
+        val plainPath = rawPath in setOf("", "/") && rawQuery == null && rawFragment == null
+        return plainHost && plainPath
+    }
+
+    private fun URI.isSecureOrLocal(): Boolean =
+        scheme == "https" || (scheme == "http" && host in setOf("localhost", "127.0.0.1", "[::1]"))
+
+    private suspend inline fun <reified T> HttpResponse.checkedBody(): T = when (status) {
+        HttpStatusCode.OK -> body<T>()
+
+        HttpStatusCode.BadRequest, HttpStatusCode.Unauthorized, HttpStatusCode.Forbidden ->
+            throw LoginFailure(INVALID_LOGIN)
+
+        HttpStatusCode.Locked, HttpStatusCode.TooManyRequests -> throw LoginFailure("Повторите через 15 минут.")
+
+        HttpStatusCode.NotFound -> throw LoginFailure("Вход на этом сервере пока недоступен.")
+
+        else -> throw LoginFailure("Сервер не смог обработать запрос. Попробуйте позже.")
+    }
+
+    private companion object {
+        const val MAX_PORT = 65535
+        const val LOGIN_TIMEOUT_MS = 15_000L
+    }
+}
+
+internal const val INVALID_LOGIN = "Неверный e-mail или пароль."

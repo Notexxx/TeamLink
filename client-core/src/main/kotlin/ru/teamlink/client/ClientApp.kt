@@ -1,0 +1,48 @@
+package ru.teamlink.client
+
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Window
+import androidx.compose.ui.window.application
+import androidx.compose.ui.window.rememberWindowState
+import ru.teamlink.shared.model.Role
+
+abstract class ClientApp(private val title: String, private val primary: Color) {
+    protected abstract fun requiredRoles(): Set<Role>
+
+    fun run() {
+        val testMode = System.getenv("TEAMLINK_AUTH_MOCK") == "true"
+        val api = if (testMode) TestApiClient() else KtorApiClient()
+        api.use {
+            val auth = AuthStore(api, requiredRoles())
+            application {
+                Window(
+                    onCloseRequest = ::exitApplication,
+                    title = title,
+                    state = rememberWindowState(width = 960.dp, height = 720.dp),
+                ) {
+                    MaterialTheme(colorScheme = lightColorScheme(primary = primary, surface = Color.White)) {
+                        val login = remember { LoginScreen(api, auth, title, testMode) }
+                        val state by auth.status.collectAsState()
+                        when (val current = state) {
+                            is AuthState.SignedIn -> AccountPanel(title, current.user, auth::logout)
+                            else -> login.Content()
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+abstract class Screen(protected val api: ApiClient) {
+    @Composable
+    @Suppress("FunctionNaming")
+    abstract fun Content()
+}
