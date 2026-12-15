@@ -1,6 +1,7 @@
 package ru.teamlink.client
 
 import io.ktor.client.HttpClient
+import io.ktor.client.call.NoTransformationFoundException
 import io.ktor.client.call.body
 import io.ktor.client.engine.cio.CIO
 import io.ktor.client.plugins.HttpTimeout
@@ -13,16 +14,20 @@ import io.ktor.client.statement.HttpResponse
 import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
+import io.ktor.serialization.ContentConvertException
 import io.ktor.serialization.kotlinx.json.json
+import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import ru.teamlink.shared.api.ApiPaths
 import ru.teamlink.shared.dto.CurrentUser
+import ru.teamlink.shared.dto.HealthResponse
 import ru.teamlink.shared.dto.LoginRequest
 import ru.teamlink.shared.dto.LoginResponse
 import java.io.IOException
 import java.net.URI
 
 interface ApiClient : AutoCloseable {
+    suspend fun probe(server: String): ConnectionStatus
     fun projects(session: ClientSession): ProjectApi
     suspend fun login(server: String, request: LoginRequest): LoginResponse
     suspend fun currentUser(server: String, token: String): CurrentUser
@@ -35,6 +40,37 @@ internal class KtorApiClient : ApiClient {
         followRedirects = false
         install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
         install(HttpTimeout) { requestTimeoutMillis = LOGIN_TIMEOUT_MS }
+    }
+
+    override suspend fun probe(server: String): ConnectionStatus = try {
+        val response = http.get(origin(server) + ApiPaths.HEALTH)
+        when (response.status) {
+            HttpStatusCode.OK, HttpStatusCode.ServiceUnavailable -> response.healthStatus()
+            HttpStatusCode.NotFound -> ConnectionStatus.MISSING
+            else -> ConnectionStatus.INVALID
+        }
+    } catch (_: LoginFailure) {
+        ConnectionStatus.ADDRESS
+    } catch (_: IOException) {
+        ConnectionStatus.UNREACHABLE
+    } catch (_: ContentConvertException) {
+        ConnectionStatus.INVALID
+    } catch (_: NoTransformationFoundException) {
+        ConnectionStatus.INVALID
+    } catch (_: SerializationException) {
+        ConnectionStatus.INVALID
+    }
+
+    private suspend fun HttpResponse.healthStatus(): ConnectionStatus {
+        val health = body<HealthResponse>()
+        return when {
+            status == HttpStatusCode.OK && health == HealthResponse("ok", "up") -> ConnectionStatus.READY
+
+            status == HttpStatusCode.ServiceUnavailable && health == HealthResponse("degraded", "down") ->
+                ConnectionStatus.DATABASE
+
+            else -> ConnectionStatus.INVALID
+        }
     }
 
     override suspend fun login(server: String, request: LoginRequest): LoginResponse =
@@ -54,15 +90,16 @@ internal class KtorApiClient : ApiClient {
     private fun origin(input: String): String {
         val uri = runCatching { URI(input.trim()) }.getOrNull()
         if (uri == null || !uri.isServerOrigin() || !uri.isSecureOrLocal()) {
-            throw LoginFailure("Укажите HTTPS-адрес сервера или http://localhost:8080")
+            throw LoginFailure(ConnectionStatus.ADDRESS.message)
         }
         return uri.toString().removeSuffix("/")
     }
 
     private fun URI.isServerOrigin(): Boolean {
-        val plainHost = host != null && rawUserInfo == null && port in -1..MAX_PORT
+        val plainHost = host != null && rawUserInfo == null && !rawAuthority.endsWith(':')
+        val validPort = port == -1 || port in 1..MAX_PORT
         val plainPath = rawPath in setOf("", "/") && rawQuery == null && rawFragment == null
-        return plainHost && plainPath
+        return plainHost && plainPath && validPort
     }
 
     private fun URI.isSecureOrLocal(): Boolean =

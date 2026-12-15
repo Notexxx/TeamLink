@@ -76,6 +76,7 @@ internal class LoginScreen(
                     singleLine = true,
                     enabled = enabled,
                 )
+                connectionCheck(api, server, enabled)
             }
             OutlinedTextField(
                 email,
