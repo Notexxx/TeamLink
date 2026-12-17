@@ -19,6 +19,7 @@ import ru.teamlink.shared.api.ApiPaths
 import ru.teamlink.shared.dto.CurrentUser
 import ru.teamlink.shared.dto.LoginRequest
 import ru.teamlink.shared.dto.LoginResponse
+import ru.teamlink.shared.dto.ProjectDto
 import java.io.IOException
 import java.net.URI
 
@@ -26,6 +27,7 @@ interface ApiClient : AutoCloseable {
     fun projects(session: ClientSession): ProjectApi
     suspend fun login(server: String, request: LoginRequest): LoginResponse
     suspend fun currentUser(server: String, token: String): CurrentUser
+    suspend fun myProjects(session: ClientSession): List<ProjectDto> = projects(session).list()
 }
 
 internal class LoginFailure(val reason: String) : IOException(reason)

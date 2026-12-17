@@ -54,6 +54,25 @@ class ProjectApiTest {
     }
 
     @Test
+    fun `workspace only shows memberships and the owner's new project stays private`() = runBlocking {
+        TestApiClient().use { client ->
+            val owner = ClientSession(manager, LOCAL, "manager@teamlink.test")
+            val executor = CurrentUser(2, "Исполнитель", Role.EXECUTOR)
+            val member = ClientSession(executor, LOCAL, "executor@teamlink.test")
+            val admin = ClientSession(CurrentUser(3, "Администратор", Role.ADMIN), LOCAL, "admin@teamlink.test")
+            val created = client.projects(owner).create(CreateProjectRequest("Новый проект", ""))
+            assertEquals(0, client.myProjects(owner).single { it.id == created.id }.unreadCommentCount)
+            val assigned = client.myProjects(member)
+            assertEquals(listOf(1L, 2L, 3L), assigned.map { it.id })
+            assertEquals(listOf(3, 1, 0), assigned.map { it.unreadCommentCount })
+            assertEquals(emptyList<ProjectDto>(), client.myProjects(admin))
+            val wrongToken = ClientSession(executor, LOCAL, "manager@teamlink.test")
+            assertThrows(ProjectFailure::class.java) { runBlocking { client.myProjects(wrongToken) } }
+        }
+        Unit
+    }
+
+    @Test
     fun `project requests use bearer and archive patch leaves unrelated fields intact`() = runBlocking {
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
         val requests = mutableListOf<String>()
@@ -64,6 +83,7 @@ class ProjectApiTest {
             val body = exchange.requestBody.bufferedReader().use { it.readText() }
             requests += "$method ${exchange.requestURI} $auth $body".trim()
             val json = when (method) {
+                "GET" if auth == "Bearer member" -> Json.encodeToString(listOf(project.copy(unreadCommentCount = 2)))
                 "GET" -> Json.encodeToString(listOf(project))
                 "PATCH" -> Json.encodeToString(project.copy(isArchived = true))
                 else -> Json.encodeToString(project)
@@ -76,11 +96,15 @@ class ProjectApiTest {
         try {
             KtorApiClient().use { client ->
                 val api = client.projects(ClientSession(manager, "$LOCAL:${server.address.port}/", "jwt"))
+                val user = CurrentUser(2, "Исполнитель", Role.EXECUTOR)
+                val session = ClientSession(user, "$LOCAL:${server.address.port}", "member")
+                assertEquals(listOf(project.copy(unreadCommentCount = 2)), client.myProjects(session))
                 assertEquals(listOf(project), api.list())
                 assertEquals(project, api.create(CreateProjectRequest("Сайт", "")))
                 assertEquals(project.copy(isArchived = true), api.update(1, UpdateProjectRequest(isArchived = true)))
                 assertEquals(
                     listOf(
+                        "GET /api/v1/projects Bearer member",
                         "GET /api/v1/projects Bearer jwt",
                         """POST /api/v1/projects Bearer jwt {"name":"Сайт","description":""}""",
                         """PATCH /api/v1/projects/1 Bearer jwt {"isArchived":true}""",
