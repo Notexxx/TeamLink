@@ -59,6 +59,7 @@ internal class ProjectsScreen(
     private var selectedId by mutableStateOf<Long?>(null)
     private var archived by mutableStateOf(false)
     private var editor by mutableStateOf(false)
+    private var discussion by mutableStateOf<TopicsScreen?>(null)
     private var original by mutableStateOf<ProjectDto?>(null)
     private var confirming by mutableStateOf(false)
     private var busy by mutableStateOf(false)
@@ -66,6 +67,10 @@ internal class ProjectsScreen(
 
     @Composable
     override fun Content() {
+        discussion?.let {
+            it.Content()
+            return
+        }
         val scope = rememberCoroutineScope()
         val visible = owned.filter { it.isArchived == archived }
         val selected = visible.find { it.id == selectedId } ?: visible.firstOrNull()
@@ -150,6 +155,14 @@ internal class ProjectsScreen(
                             "Участников ${project.memberCount}   ·   Открытых тем ${project.openTopicCount}",
                             style = MaterialTheme.typography.bodySmall,
                         )
+                        if (active) {
+                            TextButton(
+                                enabled = !busy,
+                                onClick = {
+                                    discussion = TopicsScreen(api, session, project, logout) { discussion = null }
+                                },
+                            ) { Text("Темы проекта →") }
+                        }
                     }
                 }
             }

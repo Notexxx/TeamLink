@@ -5,5 +5,10 @@ object ApiPaths {
     const val PROJECTS = "$API_V1/projects"
     const val HEALTH = "$API_V1/health"
     const val LOGIN = "$API_V1/auth/login"
+
+    fun categories(projectId: Long) = "$PROJECTS/$projectId/categories"
+    fun topics(projectId: Long) = "$PROJECTS/$projectId/topics"
+    fun topic(topicId: Long) = "$API_V1/topics/$topicId"
+
     const val ME = "$API_V1/users/me"
 }

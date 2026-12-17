@@ -8,6 +8,7 @@ import ru.teamlink.shared.model.Role
 // Включается только через TEAMLINK_AUTH_MOCK=true, пока серверная авторизация в разработке.
 internal class TestApiClient : ApiClient {
     private val projects = TestProjects()
+    private val discussions = TestTopics(projects)
     private val accounts = mapOf(
         "manager@teamlink.test" to CurrentUser(1, "Менеджер", Role.MANAGER),
         "executor@teamlink.test" to CurrentUser(2, "Исполнитель", Role.EXECUTOR),
@@ -21,6 +22,11 @@ internal class TestApiClient : ApiClient {
 
     override suspend fun currentUser(server: String, token: String): CurrentUser =
         accounts[token] ?: throw LoginFailure(INVALID_LOGIN)
+
+    override fun topics(session: ClientSession): TopicApi {
+        projects(session)
+        return discussions
+    }
 
     override fun projects(session: ClientSession): ProjectApi {
         val user = accounts[session.token]
