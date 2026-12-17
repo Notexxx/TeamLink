@@ -6,7 +6,13 @@ import ru.teamlink.shared.dto.LoginResponse
 import ru.teamlink.shared.model.Role
 
 // Включается только через TEAMLINK_AUTH_MOCK=true, пока серверная авторизация в разработке.
-internal class TestApiClient : ApiClient {
+internal class TestApiClient : DesktopApi {
+    private val messages = TestMessages()
+
+    override fun chat(session: ClientSession): ChatApi = messages.dialog(session.user) {
+        accounts[session.token] == session.user
+    }
+
     private val projects = TestProjects()
     private val accounts = mapOf(
         "manager@teamlink.test" to CurrentUser(1, "Менеджер", Role.MANAGER),
