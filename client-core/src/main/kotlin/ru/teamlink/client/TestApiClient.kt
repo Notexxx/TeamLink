@@ -12,12 +12,14 @@ internal class TestApiClient : ApiClient {
         "manager@teamlink.test" to CurrentUser(1, "Менеджер", Role.MANAGER),
         "executor@teamlink.test" to CurrentUser(2, "Исполнитель", Role.EXECUTOR),
         "admin@teamlink.test" to CurrentUser(3, "Администратор", Role.ADMIN),
-    )
+    ).let(::TestDirectory)
 
     override suspend fun login(server: String, request: LoginRequest): LoginResponse {
-        if (request.email !in accounts || request.password != "test") throw LoginFailure(INVALID_LOGIN)
-        return LoginResponse(request.email)
+        val normalized = request.copy(email = request.email.trim())
+        return accounts.login(normalized)
     }
+
+    override fun admin(session: ClientSession): AdminApi = accounts.admin(session, projects)
 
     override suspend fun currentUser(server: String, token: String): CurrentUser =
         accounts[token] ?: throw LoginFailure(INVALID_LOGIN)

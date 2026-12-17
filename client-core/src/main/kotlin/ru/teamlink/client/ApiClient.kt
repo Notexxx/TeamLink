@@ -25,6 +25,7 @@ import java.net.URI
 interface ApiClient : AutoCloseable {
     fun projects(session: ClientSession): ProjectApi
     suspend fun login(server: String, request: LoginRequest): LoginResponse
+    fun admin(session: ClientSession): AdminApi
     suspend fun currentUser(server: String, token: String): CurrentUser
 }
 
@@ -48,6 +49,8 @@ internal class KtorApiClient : ApiClient {
 
     override fun projects(session: ClientSession): ProjectApi =
         KtorProjects(http, origin(session.server) + ApiPaths.PROJECTS, session.token)
+
+    override fun admin(session: ClientSession): AdminApi = KtorAdmin(http, origin(session.server), session)
 
     override fun close() = http.close()
 
