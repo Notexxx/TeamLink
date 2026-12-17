@@ -68,22 +68,6 @@ internal class KtorApiClient : ApiClient {
         return plainHost && plainPath
     }
 
-    private fun URI.isSecureOrLocal(): Boolean =
-        scheme == "https" || (scheme == "http" && host in setOf("localhost", "127.0.0.1", "[::1]"))
-
-    private suspend inline fun <reified T> HttpResponse.checkedBody(): T = when (status) {
-        HttpStatusCode.OK -> body<T>()
-
-        HttpStatusCode.BadRequest, HttpStatusCode.Unauthorized, HttpStatusCode.Forbidden ->
-            throw LoginFailure(INVALID_LOGIN)
-
-        HttpStatusCode.Locked, HttpStatusCode.TooManyRequests -> throw LoginFailure("Повторите через 15 минут.")
-
-        HttpStatusCode.NotFound -> throw LoginFailure("Вход на этом сервере пока недоступен.")
-
-        else -> throw LoginFailure("Сервер не смог обработать запрос. Попробуйте позже.")
-    }
-
     private companion object {
         const val MAX_PORT = 65535
         const val LOGIN_TIMEOUT_MS = 15_000L
@@ -91,3 +75,19 @@ internal class KtorApiClient : ApiClient {
 }
 
 internal const val INVALID_LOGIN = "Неверный e-mail или пароль."
+
+private fun URI.isSecureOrLocal(): Boolean =
+    scheme == "https" || (scheme == "http" && host in setOf("localhost", "127.0.0.1", "[::1]"))
+
+private suspend inline fun <reified T> HttpResponse.checkedBody(): T = when (status) {
+    HttpStatusCode.OK -> body<T>()
+
+    HttpStatusCode.BadRequest, HttpStatusCode.Unauthorized, HttpStatusCode.Forbidden ->
+        throw LoginFailure(INVALID_LOGIN)
+
+    HttpStatusCode.Locked, HttpStatusCode.TooManyRequests -> throw LoginFailure("Повторите через 15 минут.")
+
+    HttpStatusCode.NotFound -> throw LoginFailure("Вход на этом сервере пока недоступен.")
+
+    else -> throw LoginFailure("Сервер не смог обработать запрос. Попробуйте позже.")
+}
