@@ -4,6 +4,9 @@ import kotlinx.serialization.Serializable
 import kotlin.time.Instant
 
 @Serializable
+data class ReadComments(val through: Long)
+
+@Serializable
 data class Comment(
     val id: Long,
     val author: TopicAuthor,

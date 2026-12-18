@@ -41,6 +41,19 @@ internal class MailState(
         mailbox.outbox = api.mail(true)
     }
 
+    suspend fun refreshInbox() {
+        if (busy) return
+        val previous = inbox
+        try {
+            val fresh = api.mail(false)
+            if (!busy && inbox === previous) inbox = fresh
+        } catch (issue: ProjectFailure) {
+            if (issue.expired) logout()
+        } catch (_: IOException) {
+            // Сохраняем последний счётчик до следующей синхронизации.
+        }
+    }
+
     fun openLetter(id: Long) = run {
         mailbox.select(mailbox.folder)
         val item = api.letter(id)

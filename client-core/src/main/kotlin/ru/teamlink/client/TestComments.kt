@@ -11,6 +11,21 @@ internal class TestComments {
     private val files = TestFiles()
     private val rows = mutableMapOf<Long, List<Comment>>()
     private var nextId = 1L
+    private val seen = mutableMapOf<Pair<Long, Long>, Long>()
+    private val seededThrough = mutableMapOf<Long, Long>()
+
+    fun seed(topic: Topic, manager: TopicAuthor, count: Int) {
+        rows[topic.id] = List(count) {
+            Comment(nextId++, manager, "Уточнение №${it + 1}", topic.lastActivityAt)
+        }
+        seededThrough[topic.id] = rows[topic.id]?.lastOrNull()?.id ?: 0L
+    }
+
+    fun unread(user: Long, topics: List<Topic>, includeSeeded: Boolean) = topics.sumOf { topic ->
+        val baseline = if (includeSeeded) 0L else seededThrough[topic.id] ?: 0L
+        val through = maxOf(seen[user to topic.id] ?: 0L, baseline)
+        rows[topic.id].orEmpty().count { it.id > through && it.author.id != user }
+    }
 
     fun forUser(
         user: CurrentUser,
@@ -32,6 +47,12 @@ internal class TestComments {
         override suspend fun list(topicId: Long): List<Comment> {
             access(topicId, false)
             return rows[topicId].orEmpty()
+        }
+
+        override suspend fun markRead(topicId: Long, through: Long) {
+            if (list(topicId).none { it.id == through }) throw ProjectFailure("Комментарий недоступен.")
+            val key = user.id to topicId
+            seen[key] = maxOf(through, seen[key] ?: 0L)
         }
 
         override suspend fun add(topicId: Long, body: String, files: List<PendingFile>): Comment {

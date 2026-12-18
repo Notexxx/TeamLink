@@ -20,6 +20,37 @@ class CommentsTest {
     private val api = client.topics(member).comments
 
     @Test
+    fun `sample counters belong to the designated executor and new replies are counted per reader`() = runBlocking {
+        val other = ClientSession(CurrentUser(4, "Мария Орлова", Role.EXECUTOR), "", "orlova@teamlink.test")
+        val topic = manager.list(1)[1]
+        suspend fun counts(reader: ClientSession) = client.myProjects(reader).map { it.unreadCommentCount }
+        assertEquals(listOf(0, 0, 0), counts(other))
+        assertEquals(listOf(3, 1, 0), counts(member))
+        val reply = manager.comments.add(topic.id, "Новый комментарий", emptyList())
+        assertEquals(listOf(1, 0, 0), counts(other))
+        client.topics(other).comments.markRead(topic.id, reply.id)
+        assertEquals(listOf(0, 0, 0), counts(other))
+        assertEquals(listOf(4, 1, 0), counts(member))
+    }
+
+    @Test
+    fun `reading a discussion excludes background lookups and protects later comments`() = runBlocking {
+        val topic = manager.list(1)[1]
+        suspend fun count() = client.myProjects(member).first().unreadCommentCount
+        val rows = api.list(topic.id)
+        assertEquals(3, count())
+        val newer = manager.comments.add(topic.id, "Ещё одно сообщение", emptyList())
+        api.markRead(topic.id, rows.last().id)
+        assertEquals(1, count())
+        api.markRead(topic.id, newer.id)
+        api.markRead(topic.id, rows.first().id)
+        api.add(topic.id, "Ответ", emptyList())
+        assertEquals(0, count())
+        assertEquals(1, client.myProjects(owner).first().unreadCommentCount)
+        assertEquals(1, client.myProjects(member)[1].unreadCommentCount)
+    }
+
+    @Test
     fun `removal revokes access to comments and attachments without deleting history`() = runBlocking {
         val projects = client.projects(owner)
         val topic = manager.list(1).first()

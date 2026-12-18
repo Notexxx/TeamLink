@@ -12,6 +12,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
+import ru.teamlink.shared.dto.ProjectDto
 import ru.teamlink.shared.model.Role
 
 abstract class ClientApp(private val title: String, private val primary: Color) {
@@ -25,8 +26,8 @@ abstract class ClientApp(private val title: String, private val primary: Color) 
             profilePanel(api.profile, current.session, logout)
             return
         }
-        val shared = remember(current) { SharedLayout(api, current.session, logout) }
         val screen = remember(current) { workspace(api, current.session, logout) }
+        val shared = remember(current) { SharedLayout(api, current.session, screen as? ProjectNavigator, logout) }
         shared.layout {
             if (screen == null) AccountPanel(title, current.user, logout) else screen.Content()
         }
@@ -64,6 +65,10 @@ abstract class ClientApp(private val title: String, private val primary: Color) 
             }
         }
     }
+}
+
+fun interface ProjectNavigator {
+    fun openProject(project: ProjectDto)
 }
 
 abstract class Screen(protected val api: ApiClient) {

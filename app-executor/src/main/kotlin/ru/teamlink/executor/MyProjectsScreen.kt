@@ -47,6 +47,7 @@ import kotlinx.coroutines.ensureActive
 import ru.teamlink.client.ApiClient
 import ru.teamlink.client.ClientSession
 import ru.teamlink.client.ProjectFailure
+import ru.teamlink.client.ProjectNavigator
 import ru.teamlink.client.Screen
 import ru.teamlink.shared.dto.ProjectDto
 import java.io.IOException
@@ -55,8 +56,12 @@ internal class MyProjectsScreen(
     api: ApiClient,
     private val session: ClientSession,
     private val logout: () -> Unit,
-) : Screen(api) {
+) : Screen(api), ProjectNavigator {
     private var screen by mutableStateOf<TopicScreen?>(null)
+
+    override fun openProject(project: ProjectDto) {
+        screen = TopicScreen(api, session, project, logout) { screen = null }
+    }
 
     @Composable
     override fun Content() {
@@ -64,9 +69,7 @@ internal class MyProjectsScreen(
         if (current != null) {
             current.Content()
         } else {
-            myProjects(session.user.fullName, logout, open = { project ->
-                screen = TopicScreen(api, session, project, logout) { screen = null }
-            }) { api.myProjects(session) }
+            myProjects(session.user.fullName, logout, open = ::openProject) { api.myProjects(session) }
         }
     }
 }
