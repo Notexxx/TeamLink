@@ -12,6 +12,9 @@ import io.ktor.server.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.server.response.respond
 import io.ktor.server.routing.get
 import io.ktor.server.routing.routing
+import io.ktor.server.websocket.WebSockets
+import io.ktor.server.websocket.pingPeriod
+import io.ktor.server.websocket.timeout
 import kotlinx.serialization.json.Json
 import ru.teamlink.server.auth.AccessPolicy
 import ru.teamlink.server.auth.AuthService
@@ -45,6 +48,11 @@ import ru.teamlink.server.files.FileService
 import ru.teamlink.server.files.FileStorage
 import ru.teamlink.server.files.LocalFileStorage
 import ru.teamlink.server.files.fileRoutes
+import ru.teamlink.server.messaging.ExposedMessageRepository
+import ru.teamlink.server.messaging.MessageRepository
+import ru.teamlink.server.messaging.MessageService
+import ru.teamlink.server.messaging.RealtimeHub
+import ru.teamlink.server.messaging.messageRoutes
 import ru.teamlink.server.projects.ExposedProjectRepository
 import ru.teamlink.server.projects.ProjectRepository
 import ru.teamlink.server.projects.ProjectService
@@ -53,6 +61,10 @@ import ru.teamlink.shared.api.ApiPaths
 import ru.teamlink.shared.dto.HealthResponse
 import java.nio.file.Path
 import java.time.Clock
+import kotlin.time.Duration.Companion.seconds
+
+private const val WS_PING_PERIOD_SECONDS = 15L
+private const val WS_TIMEOUT_SECONDS = 30L
 
 data class DiscussionRepositories(
     val categories: CategoryRepository = ExposedCategoryRepository(),
@@ -65,6 +77,11 @@ data class FileDependencies(
     val storage: FileStorage = LocalFileStorage(Path.of(AppConfig.DEFAULT_STORAGE_DIR)),
 )
 
+data class MessagingDependencies(
+    val repository: MessageRepository = ExposedMessageRepository(),
+    val realtimeHub: RealtimeHub = RealtimeHub(),
+)
+
 data class ServerDependencies(
     val isDatabaseHealthy: () -> Boolean = { true },
     val jwtConfig: JwtConfig = JwtConfig(),
@@ -72,8 +89,20 @@ data class ServerDependencies(
     val projectRepository: ProjectRepository = ExposedProjectRepository(),
     val discussions: DiscussionRepositories = DiscussionRepositories(),
     val files: FileDependencies = FileDependencies(),
+    val messaging: MessagingDependencies = MessagingDependencies(),
     val passwordHasher: PasswordHasher = BcryptPasswordHasher(),
     val clock: Clock = Clock.systemUTC(),
+)
+
+private class ServerServices(
+    val auth: AuthService,
+    val users: UserService,
+    val projects: ProjectService,
+    val categories: CategoryService,
+    val topics: TopicService,
+    val comments: CommentService,
+    val files: FileService,
+    val messages: MessageService,
 )
 
 fun main() {
@@ -110,38 +139,7 @@ fun Application.teamLinkModule(dependencies: ServerDependencies = ServerDependen
     installCorePlugins()
 
     val jwtService = JwtService(dependencies.jwtConfig, dependencies.clock)
-    val accessPolicy = AccessPolicy()
-    val authService = AuthService(
-        userRepository = dependencies.userRepository,
-        passwordHasher = dependencies.passwordHasher,
-        jwtService = jwtService,
-        accessPolicy = accessPolicy,
-        clock = dependencies.clock,
-    )
-    val userService = UserService(dependencies.userRepository, dependencies.passwordHasher, accessPolicy)
-    val projectService = ProjectService(dependencies.projectRepository, dependencies.userRepository, accessPolicy)
-    val discussionGuard = DiscussionGuard(
-        projectRepository = dependencies.projectRepository,
-        topicRepository = dependencies.discussions.topics,
-        accessPolicy = accessPolicy,
-    )
-    val categoryService = CategoryService(dependencies.discussions.categories, discussionGuard)
-    val topicService = TopicService(
-        topicRepository = dependencies.discussions.topics,
-        categoryRepository = dependencies.discussions.categories,
-        guard = discussionGuard,
-    )
-    val commentService = CommentService(
-        commentRepository = dependencies.discussions.comments,
-        guard = discussionGuard,
-        clock = dependencies.clock,
-    )
-    val fileService = FileService(
-        fileRepository = dependencies.files.repository,
-        fileStorage = dependencies.files.storage,
-        projectRepository = dependencies.projectRepository,
-        accessPolicy = accessPolicy,
-    )
+    val services = createServices(dependencies, jwtService)
 
     configureAuthentication(jwtService, dependencies.userRepository)
 
@@ -156,11 +154,62 @@ fun Application.teamLinkModule(dependencies: ServerDependencies = ServerDependen
             call.respond(status, body)
         }
 
-        authRoutes(authService, userService)
-        projectRoutes(projectService)
-        discussionRoutes(categoryService, topicService, commentService)
-        fileRoutes(fileService)
+        authRoutes(services.auth, services.users)
+        projectRoutes(services.projects)
+        discussionRoutes(services.categories, services.topics, services.comments)
+        fileRoutes(services.files)
+        messageRoutes(services.messages, dependencies.messaging.realtimeHub)
     }
+}
+
+private fun createServices(dependencies: ServerDependencies, jwtService: JwtService): ServerServices {
+    val accessPolicy = AccessPolicy()
+    val realtimeHub = dependencies.messaging.realtimeHub
+    val discussionGuard = DiscussionGuard(
+        projectRepository = dependencies.projectRepository,
+        topicRepository = dependencies.discussions.topics,
+        accessPolicy = accessPolicy,
+    )
+    return ServerServices(
+        auth = AuthService(
+            userRepository = dependencies.userRepository,
+            passwordHasher = dependencies.passwordHasher,
+            jwtService = jwtService,
+            accessPolicy = accessPolicy,
+            clock = dependencies.clock,
+        ),
+        users = UserService(
+            userRepository = dependencies.userRepository,
+            passwordHasher = dependencies.passwordHasher,
+            accessPolicy = accessPolicy,
+            onlineUserIds = realtimeHub::onlineUserIds,
+            onUserDeactivated = realtimeHub::disconnectUser,
+        ),
+        projects = ProjectService(dependencies.projectRepository, dependencies.userRepository, accessPolicy),
+        categories = CategoryService(dependencies.discussions.categories, discussionGuard),
+        topics = TopicService(
+            topicRepository = dependencies.discussions.topics,
+            categoryRepository = dependencies.discussions.categories,
+            guard = discussionGuard,
+        ),
+        comments = CommentService(
+            commentRepository = dependencies.discussions.comments,
+            guard = discussionGuard,
+            clock = dependencies.clock,
+        ),
+        files = FileService(
+            fileRepository = dependencies.files.repository,
+            fileStorage = dependencies.files.storage,
+            projectRepository = dependencies.projectRepository,
+            accessPolicy = accessPolicy,
+        ),
+        messages = MessageService(
+            messageRepository = dependencies.messaging.repository,
+            userRepository = dependencies.userRepository,
+            realtimePublisher = realtimeHub,
+            clock = dependencies.clock,
+        ),
+    )
 }
 
 private fun Application.installCorePlugins() {
@@ -172,6 +221,12 @@ private fun Application.installCorePlugins() {
                 ignoreUnknownKeys = true
             },
         )
+    }
+    install(WebSockets) {
+        pingPeriod = WS_PING_PERIOD_SECONDS.seconds
+        timeout = WS_TIMEOUT_SECONDS.seconds
+        maxFrameSize = Long.MAX_VALUE
+        masking = false
     }
     configureStatusPages()
 }

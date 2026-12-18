@@ -12,17 +12,21 @@ class UserService(
     private val userRepository: UserRepository,
     private val passwordHasher: PasswordHasher,
     private val accessPolicy: AccessPolicy,
+    private val onlineUserIds: () -> Set<Long> = { emptySet() },
+    private val onUserDeactivated: (Long) -> Unit = {},
 ) {
     fun listUsers(actor: AuthenticatedUser): List<UserDto> {
         accessPolicy.requireAdmin(actor)
         return userRepository.findAll().map { it.toUserDto() }
     }
 
-    fun listContacts(actor: AuthenticatedUser): List<Contact> =
-        userRepository.findAll()
+    fun listContacts(actor: AuthenticatedUser): List<Contact> {
+        val online = onlineUserIds()
+        return userRepository.findAll()
             .filter { it.isActive && it.id != actor.id }
             .sortedBy { it.fullName.lowercase() }
-            .map { Contact(id = it.id, fullName = it.fullName, email = it.email) }
+            .map { Contact(id = it.id, fullName = it.fullName, email = it.email, online = it.id in online) }
+    }
 
     fun createUser(actor: AuthenticatedUser, request: CreateUserRequest): UserDto {
         accessPolicy.requireAdmin(actor)
@@ -69,6 +73,10 @@ class UserService(
                 emailNotify = request.emailNotify,
             ),
         ) ?: throw NotFoundException("Пользователь не найден.")
+
+        if (request.isActive == false) {
+            onUserDeactivated(targetUserId)
+        }
 
         return updated.toUserDto()
     }
