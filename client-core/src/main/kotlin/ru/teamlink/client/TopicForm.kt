@@ -100,7 +100,7 @@ fun filterChoice(
 }
 
 @Composable
-private fun <T> choice(
+fun <T> choice(
     label: String,
     items: List<Pair<T, String>>,
     enabled: Boolean,

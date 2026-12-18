@@ -43,6 +43,7 @@ class CommentPanel(
     private val archived: Boolean,
     private val logout: () -> Unit,
     private val category: String,
+    private val focusId: Long? = null,
     private val back: () -> Unit,
 ) {
     private var rows by mutableStateOf<List<Comment>?>(null)
@@ -51,16 +52,24 @@ class CommentPanel(
     private var edited by mutableStateOf<Comment?>(null)
     private var busy by mutableStateOf(false)
     private var error by mutableStateOf<String?>(null)
+    private var scrollTo = focusId
 
     @Composable
     fun content() {
         val scope = rememberCoroutineScope()
         val list = rememberLazyListState()
         LaunchedEffect(Unit) { refresh() }
-        LaunchedEffect(rows?.size) { if (rows != null) list.scrollToItem(rows.orEmpty().size) }
+        LaunchedEffect(rows?.size) {
+            val comments = rows ?: return@LaunchedEffect
+            val focus = comments.indexOfFirst { it.id == scrollTo }
+            list.scrollToItem(if (focus >= 0) focus + 1 else comments.size)
+            scrollTo = null
+        }
         Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row {
-                TextButton(onClick = back, enabled = !busy) { Text("← К темам") }
+                TextButton(onClick = back, enabled = !busy) {
+                    Text(if (focusId == null) "← К темам" else "← К материалам")
+                }
                 TextButton(onClick = { scope.launch { refresh() } }, enabled = !busy) { Text("Обновить") }
             }
             if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -98,6 +107,7 @@ class CommentPanel(
                 "${row.author.fullName} · ${timeLabel(row.createdAt)}$label",
                 color = MaterialTheme.colorScheme.primary,
             )
+            if (row.id == focusId) Text("Исходный комментарий", color = MaterialTheme.colorScheme.primary)
             Text(row.body)
             row.files.forEach { file ->
                 attachmentButton(file, busy, api.attachments, { scope.launch { request(it) } })
