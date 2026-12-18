@@ -9,6 +9,9 @@ class InMemoryUserRepository : UserRepository {
 
     override fun findById(id: Long): UserRecord? = storage[id]
 
+    override fun findByIds(ids: Set<Long>): List<UserRecord> =
+        ids.mapNotNull { storage[it] }.sortedBy { it.id }
+
     override fun findByEmail(email: String): UserRecord? =
         storage.values.firstOrNull { it.email == email }
 

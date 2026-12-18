@@ -24,6 +24,45 @@ data class JwtConfig(
         const val DEFAULT_AUDIENCE = "teamlink-clients"
         const val DEFAULT_REALM = "TeamLink API"
         const val DEFAULT_EXPIRES_IN_MINUTES = 480L
+
+        fun fromEnv(env: Map<String, String>): JwtConfig = JwtConfig(
+            secret = env["JWT_SECRET"]?.takeIf { it.isNotBlank() } ?: DEFAULT_SECRET,
+            issuer = env["JWT_ISSUER"]?.takeIf { it.isNotBlank() } ?: DEFAULT_ISSUER,
+            audience = env["JWT_AUDIENCE"]?.takeIf { it.isNotBlank() } ?: DEFAULT_AUDIENCE,
+            expiresInMinutes = env["JWT_EXPIRES_MINUTES"]?.toLongOrNull() ?: DEFAULT_EXPIRES_IN_MINUTES,
+        )
+    }
+}
+
+data class SmtpConfig(
+    val enabled: Boolean = true,
+    val host: String = DEFAULT_HOST,
+    val port: Int = DEFAULT_PORT,
+    val username: String? = null,
+    val password: String? = null,
+    val startTls: Boolean = false,
+    val fromAddress: String = DEFAULT_FROM,
+    val timeoutMs: Int = DEFAULT_TIMEOUT_MS,
+) {
+    override fun toString(): String =
+        "SmtpConfig(enabled=$enabled, host=$host, port=$port, startTls=$startTls, fromAddress=$fromAddress)"
+
+    companion object {
+        const val DEFAULT_HOST = "localhost"
+        const val DEFAULT_PORT = 1025
+        const val DEFAULT_FROM = "noreply@teamlink.local"
+        const val DEFAULT_TIMEOUT_MS = 5_000
+
+        fun fromEnv(env: Map<String, String>): SmtpConfig = SmtpConfig(
+            enabled = env["SMTP_ENABLED"]?.lowercase() != "false",
+            host = env["SMTP_HOST"]?.takeIf { it.isNotBlank() } ?: DEFAULT_HOST,
+            port = env["SMTP_PORT"]?.toIntOrNull() ?: DEFAULT_PORT,
+            username = env["SMTP_USER"]?.takeIf { it.isNotBlank() },
+            password = env["SMTP_PASSWORD"]?.takeIf { it.isNotBlank() },
+            startTls = env["SMTP_STARTTLS"]?.lowercase() == "true",
+            fromAddress = env["SMTP_FROM"]?.takeIf { it.isNotBlank() } ?: DEFAULT_FROM,
+            timeoutMs = env["SMTP_TIMEOUT_MS"]?.toIntOrNull() ?: DEFAULT_TIMEOUT_MS,
+        )
     }
 }
 
@@ -31,6 +70,7 @@ data class AppConfig(
     val port: Int,
     val database: DatabaseConfig,
     val jwt: JwtConfig = JwtConfig(),
+    val smtp: SmtpConfig = SmtpConfig(),
     val seedDemoUsers: Boolean = true,
     val storageDir: String = DEFAULT_STORAGE_DIR,
 ) {
@@ -48,13 +88,8 @@ data class AppConfig(
                 user = env["POSTGRES_USER"] ?: "teamlink",
                 password = env["POSTGRES_PASSWORD"] ?: "teamlink_dev_password",
             ),
-            jwt = JwtConfig(
-                secret = env["JWT_SECRET"]?.takeIf { it.isNotBlank() } ?: JwtConfig.DEFAULT_SECRET,
-                issuer = env["JWT_ISSUER"]?.takeIf { it.isNotBlank() } ?: JwtConfig.DEFAULT_ISSUER,
-                audience = env["JWT_AUDIENCE"]?.takeIf { it.isNotBlank() } ?: JwtConfig.DEFAULT_AUDIENCE,
-                expiresInMinutes = env["JWT_EXPIRES_MINUTES"]?.toLongOrNull()
-                    ?: JwtConfig.DEFAULT_EXPIRES_IN_MINUTES,
-            ),
+            jwt = JwtConfig.fromEnv(env),
+            smtp = SmtpConfig.fromEnv(env),
             seedDemoUsers = env["SEED_DEMO_USERS"]?.lowercase() != "false",
             storageDir = env["FILES_STORAGE_DIR"]?.takeIf { it.isNotBlank() } ?: DEFAULT_STORAGE_DIR,
         )

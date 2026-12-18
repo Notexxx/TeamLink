@@ -3,6 +3,7 @@ package ru.teamlink.server.auth
 import org.jetbrains.exposed.v1.core.ResultRow
 import org.jetbrains.exposed.v1.core.SortOrder
 import org.jetbrains.exposed.v1.core.eq
+import org.jetbrains.exposed.v1.core.inList
 import org.jetbrains.exposed.v1.jdbc.insertAndGetId
 import org.jetbrains.exposed.v1.jdbc.selectAll
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
@@ -28,6 +29,7 @@ data class UpdateUserData(
 
 interface UserRepository {
     fun findById(id: Long): UserRecord?
+    fun findByIds(ids: Set<Long>): List<UserRecord>
     fun findByEmail(email: String): UserRecord?
     fun findAll(): List<UserRecord>
     fun create(data: NewUserData): UserRecord
@@ -42,6 +44,16 @@ class ExposedUserRepository : UserRepository {
             .where { Users.id eq id }
             .singleOrNull()
             ?.toUserRecord()
+    }
+
+    override fun findByIds(ids: Set<Long>): List<UserRecord> {
+        if (ids.isEmpty()) return emptyList()
+        return transaction {
+            Users.selectAll()
+                .where { Users.id inList ids }
+                .orderBy(Users.id to SortOrder.ASC)
+                .map { it.toUserRecord() }
+        }
     }
 
     override fun findByEmail(email: String): UserRecord? = transaction {

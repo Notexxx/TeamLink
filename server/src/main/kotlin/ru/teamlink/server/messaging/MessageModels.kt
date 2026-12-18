@@ -48,12 +48,14 @@ data class RealtimeEvent(
     val type: String,
     val userId: Long? = null,
     val messageId: Long? = null,
+    val letterId: Long? = null,
     val peerId: Long? = null,
     val online: Boolean? = null,
 ) {
     companion object {
         const val MESSAGE_NEW = "message.new"
         const val MESSAGE_READ = "message.read"
+        const val MAIL_NEW = "mail.new"
         const val PRESENCE = "presence"
     }
 }
