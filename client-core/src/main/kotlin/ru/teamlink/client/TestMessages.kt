@@ -18,7 +18,18 @@ internal class TestMessages(private val feed: TestNotices, private val people: (
 
         override suspend fun contacts(): List<Contact> {
             if (!valid()) throw ChatFailure("Войдите заново.", expired = true)
-            return people().filter { it.id != user.id }
+            val counts = saved.values.filter { !it.read && it.recipientId == user.id }.groupingBy { it.senderId }
+                .eachCount()
+            return people().filter { it.id != user.id }.map { it.copy(unread = counts[it.id] ?: 0) }
+        }
+
+        override suspend fun readMessages(peer: Long, through: Long) {
+            verify(peer)
+            val unread = saved.filterValues {
+                !it.read && it.id <= through && it.senderId == peer && it.recipientId == user.id
+            }
+            unread.forEach { (key, row) -> saved[key] = row.copy(read = true) }
+            if (unread.isNotEmpty()) feed.revision.value++
         }
 
         override suspend fun history(peer: Long, before: Long?): List<Message> {

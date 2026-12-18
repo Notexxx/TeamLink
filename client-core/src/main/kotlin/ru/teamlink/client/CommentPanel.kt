@@ -59,6 +59,11 @@ class CommentPanel(
         val scope = rememberCoroutineScope()
         val list = rememberLazyListState()
         LaunchedEffect(Unit) { refresh() }
+        val visible = list.layoutInfo.visibleItemsInfo.lastOrNull()?.key as? Long
+        val minimized = localMinimizedWindow.current != null
+        LaunchedEffect(visible, minimized) {
+            if (!minimized && visible != null) readThrough(visible)
+        }
         LaunchedEffect(rows?.size) {
             val comments = rows ?: return@LaunchedEffect
             val focus = comments.indexOfFirst { it.id == scrollTo }
@@ -145,6 +150,16 @@ class CommentPanel(
             } else {
                 TextButton(onClick = ::clear, enabled = !busy) { Text("Отмена") }
             }
+        }
+    }
+
+    private suspend fun readThrough(id: Long) {
+        try {
+            api.markRead(topic.id, id)
+        } catch (failure: ProjectFailure) {
+            if (failure.expired) logout() else error = failure.reason
+        } catch (_: IOException) {
+            error = "Не удалось обновить отметку о прочтении."
         }
     }
 

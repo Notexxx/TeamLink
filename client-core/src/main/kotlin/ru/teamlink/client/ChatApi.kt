@@ -6,6 +6,7 @@ import io.ktor.client.call.body
 import io.ktor.client.request.bearerAuth
 import io.ktor.client.request.get
 import io.ktor.client.request.parameter
+import io.ktor.client.request.patch
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.HttpResponse
@@ -20,6 +21,7 @@ import ru.teamlink.shared.api.ApiPaths
 import ru.teamlink.shared.dto.Contact
 import ru.teamlink.shared.dto.Message
 import ru.teamlink.shared.dto.OutgoingMessage
+import ru.teamlink.shared.dto.ReadMessages
 import java.io.IOException
 
 internal interface DesktopApi : ApiClient {
@@ -37,6 +39,7 @@ internal interface ChatApi {
     suspend fun contacts(): List<Contact>
     suspend fun history(peer: Long, before: Long? = null): List<Message>
     suspend fun send(message: OutgoingMessage): Message
+    suspend fun readMessages(peer: Long, through: Long)
 }
 
 internal class ChatFailure(
@@ -69,6 +72,15 @@ internal class KtorChat(
             contentType(ContentType.Application.Json)
             setBody(message)
         }.chatResult()
+
+    override suspend fun readMessages(peer: Long, through: Long) {
+        val response = http.patch(origin + ApiPaths.MESSAGE_READ) {
+            bearerAuth(token)
+            contentType(ContentType.Application.Json)
+            setBody(ReadMessages(peer, through))
+        }
+        if (!response.status.isSuccess()) response.chatResult<Unit>()
+    }
 
     private suspend inline fun <reified T> HttpResponse.chatResult(): T {
         if (!status.isSuccess()) {

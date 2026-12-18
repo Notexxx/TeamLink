@@ -62,12 +62,11 @@ internal class TestApiClient : DesktopApi {
         val assigned = if (session.user.id == 2L) executorComments else emptyMap()
         return projects.list()
             .filter { project -> projects.members(project.id).any { it.userId == session.user.id } }
-            .map { it.copy(unreadCommentCount = assigned[it.id] ?: 0) }
+            .map { project ->
+                val count = discussions.unread(session.user.id, project, includeSeeded = project.id in assigned)
+                project.copy(unreadCommentCount = count)
+            }
     }
 
     override fun close() = Unit
-
-    private companion object {
-        val executorComments = mapOf(1L to 3, 2L to 1, 3L to 0)
-    }
 }

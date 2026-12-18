@@ -82,7 +82,7 @@ internal class TestTopics(private val projects: TestProjects, private val feed: 
 
         override suspend fun list(projectId: Long): List<Topic> {
             checkAccess(projectId)
-            return this@TestTopics.list(projectId)
+            return rows(project(projectId)).toList()
         }
 
         override suspend fun create(projectId: Long, draft: TopicDraft): Topic {
@@ -114,7 +114,8 @@ internal class TestTopics(private val projects: TestProjects, private val feed: 
         return categories + custom.values.filter { it.projectId == projectId }
     }
 
-    private suspend fun list(projectId: Long) = rows(project(projectId)).toList()
+    fun unread(user: Long, project: ProjectDto, includeSeeded: Boolean) =
+        replies.unread(user, rows(project), includeSeeded)
 
     private suspend fun create(projectId: Long, draft: TopicDraft, author: TopicAuthor): Topic {
         val project = project(projectId)
@@ -177,7 +178,9 @@ internal class TestTopics(private val projects: TestProjects, private val feed: 
                 if (index == 1) TopicAuthor(2, "Исполнитель") else manager,
                 TopicStatus.OPEN,
                 Clock.System.now() - index.minutes,
-            )
+            ).also { if (index == 1) replies.seed(it, manager, executorComments[project.id] ?: 0) }
         }
     }
 }
+
+internal val executorComments = mapOf(1L to 3, 2L to 1, 3L to 0)
