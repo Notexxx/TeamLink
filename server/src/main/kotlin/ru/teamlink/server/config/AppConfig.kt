@@ -32,8 +32,10 @@ data class AppConfig(
     val database: DatabaseConfig,
     val jwt: JwtConfig = JwtConfig(),
     val seedDemoUsers: Boolean = true,
+    val storageDir: String = DEFAULT_STORAGE_DIR,
 ) {
     companion object {
+        const val DEFAULT_STORAGE_DIR = "uploads"
         private const val DEFAULT_SERVER_PORT = 8080
         private const val DEFAULT_POSTGRES_PORT = 5433
 
@@ -54,6 +56,7 @@ data class AppConfig(
                     ?: JwtConfig.DEFAULT_EXPIRES_IN_MINUTES,
             ),
             seedDemoUsers = env["SEED_DEMO_USERS"]?.lowercase() != "false",
+            storageDir = env["FILES_STORAGE_DIR"]?.takeIf { it.isNotBlank() } ?: DEFAULT_STORAGE_DIR,
         )
     }
 }

@@ -78,4 +78,21 @@ class DbSchemaMetadataTest {
             assertTrue(sql.contains(expectedFragment), "Missing expected SQL fragment: $expectedFragment")
         }
     }
+
+    @Test
+    fun `v3 migration relaxes attachment parent constraint for pending uploads`() {
+        val stream = javaClass.classLoader.getResourceAsStream("db/migration/V3__allow_pending_attachments.sql")
+        assertNotNull(stream, "V3__allow_pending_attachments.sql must exist on classpath")
+
+        val sql = stream!!.bufferedReader().use { it.readText() }
+
+        listOf(
+            "DROP CONSTRAINT chk_attachments_parent",
+            "ADD CONSTRAINT chk_attachments_parent",
+            "NOT (comment_id IS NOT NULL AND letter_id IS NOT NULL)",
+            "idx_attachments_uploader_pending",
+        ).forEach { expectedFragment ->
+            assertTrue(sql.contains(expectedFragment), "Missing expected SQL fragment: $expectedFragment")
+        }
+    }
 }
