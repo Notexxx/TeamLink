@@ -5,4 +5,5 @@ object ApiPaths {
     const val HEALTH = "$API_V1/health"
     const val LOGIN = "$API_V1/auth/login"
     const val ME = "$API_V1/users/me"
+    const val USERS = "$API_V1/users"
 }

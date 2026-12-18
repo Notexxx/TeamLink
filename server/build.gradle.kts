@@ -37,7 +37,8 @@ dependencies {
     implementation(libs.flyway.postgresql)
     implementation(libs.postgresql)
 
-    // DI и логирование
+    // Безопасность, DI и логирование
+    implementation(libs.bcrypt)
     implementation(platform(libs.koin.bom))
     implementation(libs.koin.ktor)
     implementation(libs.koin.logger.slf4j)
