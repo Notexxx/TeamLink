@@ -35,6 +35,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import ru.teamlink.client.ApiClient
 import ru.teamlink.client.ClientSession
+import ru.teamlink.client.CommentPanel
 import ru.teamlink.client.ProjectFailure
 import ru.teamlink.client.Screen
 import ru.teamlink.client.filterChoice
@@ -63,11 +64,12 @@ internal data class TopicFilter(
 
 internal class TopicsScreen(
     api: ApiClient,
-    session: ClientSession,
+    private val session: ClientSession,
     private val project: ProjectDto,
     private val logout: () -> Unit,
     private val back: () -> Unit,
 ) : Screen(api) {
+    private var discussion by mutableStateOf<CommentPanel?>(null)
     private val topics = api.topics(session)
     private var rows by mutableStateOf(emptyList<Topic>())
     private var categories by mutableStateOf(emptyList<TopicCategory>())
@@ -79,6 +81,10 @@ internal class TopicsScreen(
 
     @Composable
     override fun Content() {
+        discussion?.let {
+            it.content()
+            return
+        }
         val scope = rememberCoroutineScope()
         LaunchedEffect(Unit) { refresh() }
         val visible = filter.apply(rows)
@@ -155,6 +161,7 @@ internal class TopicsScreen(
                 Text("$status   ·   $category", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
                 Text(row.title, style = MaterialTheme.typography.titleMedium)
                 if (row.body.isNotBlank()) Text(row.body)
+                TextButton(onClick = { discuss(row) }, enabled = !busy) { Text("Комментарии и вложения") }
                 Text(
                     "${row.author.fullName}   ·   ${timeLabel(row.lastActivityAt)}",
                     style = MaterialTheme.typography.bodySmall,
@@ -177,6 +184,13 @@ internal class TopicsScreen(
         original = row
         editing = true
         error = null
+    }
+
+    private fun discuss(row: Topic) {
+        val label = categories.find { it.id == row.categoryId }?.name ?: "Без категории"
+        discussion = CommentPanel(topics.comments, session.user.id, row, project.isArchived, logout, label) {
+            discussion = null
+        }
     }
 
     private suspend fun refresh() = request {

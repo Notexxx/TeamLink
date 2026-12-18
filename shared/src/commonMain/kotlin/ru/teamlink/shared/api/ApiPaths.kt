@@ -18,6 +18,8 @@ object ApiPaths {
     fun categories(projectId: Long) = "$PROJECTS/$projectId/categories"
     fun topics(projectId: Long) = "$PROJECTS/$projectId/topics"
     fun topic(topicId: Long) = "$API_V1/topics/$topicId"
+    fun comments(topicId: Long) = "${topic(topicId)}/comments"
+    fun comment(id: Long) = "$API_V1/comments/$id"
 
     const val ME = "$API_V1/users/me"
     const val USERS = "$API_V1/users"

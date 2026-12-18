@@ -15,6 +15,7 @@ import ru.teamlink.shared.dto.TopicChange
 import ru.teamlink.shared.dto.TopicDraft
 
 interface TopicApi {
+    val comments: CommentApi
     suspend fun categories(projectId: Long): List<TopicCategory>
     suspend fun list(projectId: Long): List<Topic>
     suspend fun create(projectId: Long, draft: TopicDraft): Topic
@@ -26,6 +27,8 @@ internal class KtorTopics(
     private val origin: String,
     private val token: String,
 ) : TopicApi {
+    override val comments: CommentApi = KtorComments(http, origin, token)
+
     override suspend fun categories(projectId: Long): List<TopicCategory> =
         http.get(origin + ApiPaths.categories(projectId)) { bearerAuth(token) }.result(TOPIC_CONFLICT)
 

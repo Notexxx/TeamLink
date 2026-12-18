@@ -21,8 +21,18 @@ internal class TestTopics(private val projects: TestProjects) {
     private val byProject = mutableMapOf<Long, MutableList<Topic>>()
     private var nextId = 1L
     private val manager = TopicAuthor(1, "Менеджер")
+    private val replies = TestComments()
 
     fun forUser(user: CurrentUser, valid: () -> Boolean): TopicApi = object : TopicApi {
+        override val comments = replies.forUser(user, ::accessTopic, ::touch)
+
+        private suspend fun accessTopic(topicId: Long, write: Boolean): Topic {
+            val id = projectForTopic(topicId)
+            checkAccess(id)
+            if (write && project(id).isArchived) throw ProjectFailure("Проект в архиве.")
+            return byProject.getValue(id).single { it.id == topicId }
+        }
+
         private suspend fun checkAccess(id: Long) {
             if (!valid()) throw ProjectFailure("Войдите заново.", expired = true)
             if (projects.members(id).none { it.userId == user.id }) throw ProjectFailure("Проект недоступен.")
@@ -49,6 +59,12 @@ internal class TestTopics(private val projects: TestProjects) {
             if (project(id).ownerId != user.id) throw ProjectFailure("Изменить тему может только владелец проекта.")
             return this@TestTopics.update(topicId, change)
         }
+    }
+
+    private fun touch(topicId: Long) {
+        val rows = byProject.getValue(projectForTopic(topicId))
+        val index = rows.indexOfFirst { it.id == topicId }
+        rows[index] = rows[index].copy(lastActivityAt = Clock.System.now())
     }
 
     private fun projectForTopic(topicId: Long) =
