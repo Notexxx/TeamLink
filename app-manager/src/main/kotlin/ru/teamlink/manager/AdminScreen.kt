@@ -35,6 +35,7 @@ import ru.teamlink.client.ApiClient
 import ru.teamlink.client.ClientSession
 import ru.teamlink.client.Screen
 import ru.teamlink.shared.dto.CreateUserRequest
+import ru.teamlink.shared.dto.ProjectDto
 import ru.teamlink.shared.dto.UpdateUserRequest
 import ru.teamlink.shared.dto.UserDto
 import java.io.IOException
@@ -50,6 +51,7 @@ internal class AdminScreen(
     private var busy by mutableStateOf(false)
     private var error by mutableStateOf<String?>(null)
     private var editor by mutableStateOf(false)
+    private var transfer by mutableStateOf<List<ProjectDto>?>(null)
     private var selected by mutableStateOf<UserDto?>(null)
     private var issued by mutableStateOf<CreateUserRequest?>(null)
 
@@ -79,7 +81,10 @@ internal class AdminScreen(
                         singleLine = true,
                         label = { Text("Поиск по ФИО или e-mail") },
                     )
-                    if (!editor) error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                    TextButton(onClick = { scope.launch { loadTransfer() } }, enabled = !busy) {
+                        Text("Передать проект")
+                    }
+                    if (!editor && transfer == null) error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                     if (visible.isEmpty() && !busy && error == null) Text("Сотрудники не найдены")
                 }
                 items(visible, key = { it.id }) { row -> accountRow(row) }
@@ -91,6 +96,22 @@ internal class AdminScreen(
             }
         }
         issued?.let { result -> passwordNotice(result) { issued = null } }
+        transfer?.let { rows ->
+            transferDialog(rows, users, busy, error, close = {
+                transfer = null
+                error = null
+            }) { id, ownerId -> scope.launch { transferProject(id, ownerId) } }
+        }
+    }
+
+    private suspend fun loadTransfer() = request {
+        users = admin.users()
+        transfer = admin.projects()
+    }
+
+    private suspend fun transferProject(id: Long, ownerId: Long) = request {
+        admin.transfer(id, ownerId)
+        transfer = null
     }
 
     @Composable

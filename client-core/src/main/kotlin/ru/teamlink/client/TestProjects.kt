@@ -36,7 +36,7 @@ internal class TestProjects(private val contacts: () -> List<Contact>) : Project
         if (project.isArchived || project.ownerId == userId) throw ProjectFailure("Изменить состав нельзя.")
         val current = members(projectId)
         val next = if (add) {
-            val person = contact(userId)
+            val person = contacts().contact(userId)
             val joined = ProjectMemberDto(userId, person.fullName, person.email, Clock.System.now())
             (current + joined).distinctBy { it.userId }
         } else {
@@ -46,8 +46,21 @@ internal class TestProjects(private val contacts: () -> List<Contact>) : Project
         projects[projects.indexOf(project)] = project.copy(memberCount = next.size)
     }
 
-    private fun contact(id: Long) =
-        contacts().singleOrNull { it.id == id } ?: throw ProjectFailure("Сотрудник недоступен.")
+    suspend fun transfer(id: Long, ownerId: Long) {
+        val current = projects.find { it.id == id } ?: throw AdminFailure("Проект не найден.")
+        val owned = projects.filter { it.ownerId == ownerId }
+        val issue = when {
+            current.ownerId == ownerId -> "Выберите другого менеджера."
+            projectNameError(current.name, owned, null) != null -> "У менеджера уже есть проект с таким названием."
+            else -> null
+        }
+        if (issue != null) throw AdminFailure(issue)
+        val person = contacts().contact(ownerId)
+        val joined = ProjectMemberDto(ownerId, person.fullName, person.email, Clock.System.now())
+        val team = (members(id) + joined).distinctBy { it.userId }
+        teams[id] = team
+        projects[projects.indexOf(current)] = current.copy(ownerId = ownerId, memberCount = team.size)
+    }
 
     fun ownedBy(id: Long, valid: () -> Boolean): ProjectApi = object : ProjectApi by this {
         private fun verifySession() {
@@ -98,7 +111,7 @@ internal class TestProjects(private val contacts: () -> List<Contact>) : Project
     private fun createFor(ownerId: Long, request: CreateProjectRequest): ProjectDto {
         validateName(request.name, ownerId, null)
         val id = projects.maxOf { it.id } + 1
-        val user = contact(ownerId)
+        val user = contacts().contact(ownerId)
         teams[id] = listOf(ProjectMemberDto(ownerId, user.fullName, user.email, Clock.System.now()))
         return ProjectDto(id, ownerId, request.name.trim(), request.description, false, 1, 0).also { projects.add(it) }
     }
@@ -127,3 +140,6 @@ internal class TestProjects(private val contacts: () -> List<Contact>) : Project
         ).also { projects[projects.indexOf(old)] = it }
     }
 }
+
+private fun List<Contact>.contact(id: Long) =
+    singleOrNull { it.id == id } ?: throw ProjectFailure("Сотрудник недоступен.")
