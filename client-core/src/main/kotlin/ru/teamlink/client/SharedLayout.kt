@@ -1,6 +1,7 @@
 package ru.teamlink.client
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,6 +14,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
@@ -36,7 +38,9 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import ru.teamlink.shared.dto.Contact
+import ru.teamlink.shared.dto.Destination
 import ru.teamlink.shared.dto.Message
+import ru.teamlink.shared.dto.ResultKind
 import java.io.IOException
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -58,25 +62,58 @@ internal class SharedLayout(
     private var retry by mutableStateOf<Int?>(null)
     private var error by mutableStateOf<String?>(null)
     private var history by mutableStateOf<ChatHistory?>(null)
+    private var focus by mutableStateOf<Long?>(null)
     private var sending by mutableStateOf(false)
 
     @Composable
     internal fun layout(workspace: @Composable () -> Unit) {
         val scope = rememberCoroutineScope()
         val mail = remember { MailState(client, session, scope, logout) }
+        val search = remember { SearchHub(client, session, logout) { route(it, mail) } }
         Column(Modifier.fillMaxSize()) {
-            Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 Panel.entries.forEach { tab ->
-                    FilterChip(page == tab, { page = tab }, { Text(tab.label) }, enabled = !sending && !mail.busy)
+                    FilterChip(
+                        page == tab,
+                        {
+                            search.back()
+                            page = tab
+                        },
+                        { Text(tab.label) },
+                        enabled = !sending && !mail.busy,
+                    )
                 }
             }
             Box(Modifier.weight(1f)) {
                 when (page) {
+                    Panel.SEARCH -> search.content { searchPage(search) }
                     Panel.CHAT -> Content()
                     Panel.MAIL -> mailPage(mail)
                     Panel.WORKSPACE -> workspace()
                 }
             }
+        }
+    }
+
+    private fun route(target: Destination, mail: MailState) {
+        when (target.kind) {
+            ResultKind.MAIL -> {
+                mail.openLetter(target.id)
+                page = Panel.MAIL
+            }
+
+            ResultKind.MESSAGE -> {
+                val person = target.peerId ?: return
+                peer = person
+                focus = target.id
+                history = ChatHistory(chat, session.user.id, person)
+                page = Panel.CHAT
+            }
+
+            else -> Unit
         }
     }
 
@@ -129,6 +166,7 @@ internal class SharedLayout(
                 Surface(
                     onClick = {
                         peer = contact.id
+                        focus = null
                         val dialog = ChatHistory(chat, session.user.id, contact.id)
                         history = dialog
                         scope.launch { request { dialog.refresh() } }
@@ -154,7 +192,11 @@ internal class SharedLayout(
         val scope = rememberCoroutineScope()
         val rows = dialog.messages
         LaunchedEffect(rows.lastOrNull()?.id) {
-            if (rows.isNotEmpty()) list.scrollToItem(rows.lastIndex)
+            if (rows.isNotEmpty()) {
+                val index = rows.indexOfFirst { it.id == focus }
+                list.scrollToItem(if (index >= 0) index else rows.lastIndex)
+                focus = null
+            }
         }
         Column(Modifier.fillMaxSize()) {
             if (dialog.more) {
@@ -202,7 +244,7 @@ internal class SharedLayout(
             peer = null
             history = null
         }
-        history?.refresh()
+        history?.refresh(focus)
     }
 
     private suspend fun request(action: suspend () -> Unit) {
@@ -239,6 +281,7 @@ private fun bubble(row: Message, own: Boolean) {
 
 private enum class Panel(val label: String) {
     WORKSPACE("Рабочая область"),
+    SEARCH("Поиск"),
     CHAT("Сообщения"),
     MAIL("Почта"),
 }

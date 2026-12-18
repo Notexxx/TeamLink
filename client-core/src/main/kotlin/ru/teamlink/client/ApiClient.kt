@@ -52,6 +52,8 @@ internal class KtorApiClient : DesktopApi {
         install(HttpTimeout) { requestTimeoutMillis = LOGIN_TIMEOUT_MS }
     }
 
+    override val search: SearchApi = KtorSearch(http)
+
     override suspend fun probe(server: String): ConnectionStatus = try {
         val response = http.get(origin(server) + ApiPaths.HEALTH)
         when (response.status) {
@@ -107,7 +109,7 @@ private suspend fun HttpResponse.healthStatus(): ConnectionStatus {
     }
 }
 
-private fun origin(input: String): String {
+internal fun origin(input: String): String {
     val uri = runCatching { URI(input.trim()) }.getOrNull()
     if (uri == null || !uri.isServerOrigin() || !uri.isSecureOrLocal()) {
         throw LoginFailure(ConnectionStatus.ADDRESS.message)

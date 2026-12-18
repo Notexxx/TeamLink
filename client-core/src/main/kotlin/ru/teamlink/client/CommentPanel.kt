@@ -55,7 +55,7 @@ class CommentPanel(
     private var scrollTo = focusId
 
     @Composable
-    fun content() {
+    fun content(backLabel: String = if (focusId == null) "← К темам" else "← К материалам") {
         val scope = rememberCoroutineScope()
         val list = rememberLazyListState()
         LaunchedEffect(Unit) { refresh() }
@@ -68,7 +68,7 @@ class CommentPanel(
         Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row {
                 TextButton(onClick = back, enabled = !busy) {
-                    Text(if (focusId == null) "← К темам" else "← К материалам")
+                    Text(backLabel)
                 }
                 TextButton(onClick = { scope.launch { refresh() } }, enabled = !busy) { Text("Обновить") }
             }

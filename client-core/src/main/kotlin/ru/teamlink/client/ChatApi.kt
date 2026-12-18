@@ -25,6 +25,7 @@ import java.io.IOException
 internal interface DesktopApi : ApiClient {
     fun mail(session: ClientSession): MailApi
     fun chat(session: ClientSession): ChatApi
+    val search: SearchApi
 }
 
 internal const val HISTORY_PAGE = 50
