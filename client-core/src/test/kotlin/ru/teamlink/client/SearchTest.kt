@@ -21,14 +21,29 @@ import java.util.UUID
 
 class SearchTest {
     @Test
+    fun `search accepts two to two hundred characters after trimming`() = runBlocking {
+        val member = ClientSession(CurrentUser(2, "Исполнитель", Role.EXECUTOR), "", "executor@teamlink.test")
+        val search = TestApiClient().search
+        val limit = "я".repeat(200)
+        for (invalid in listOf(" ", " я ", " $limit! ")) {
+            val failure = assertThrows(ProjectFailure::class.java) { runBlocking { search.find(member, invalid) } }
+            assertEquals(searchHint(invalid), failure.reason)
+        }
+        search.find(member, " яя ")
+        assertTrue(search.find(member, " $limit ").isEmpty())
+    }
+
+    @Test
     fun `server search encodes the query and preserves comment coordinates`() {
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
         val text = "план + макет & отчёт"
         val target = Destination(ResultKind.COMMENT, 8, projectId = 3, topicId = 7)
         val hits = listOf(SearchHit(target, "Итоги", text))
+        val queries = mutableListOf<String>()
         server.createContext("/api/v1/search") { exchange ->
             val auth = exchange.requestHeaders.getFirst("Authorization")
             val query = URLDecoder.decode(exchange.requestURI.rawQuery, Charsets.UTF_8)
+            queries += query
             val ok = exchange.requestMethod == "GET" && auth == "Bearer jwt" && query == "q=$text"
             val status = if (ok) HttpStatusCode.OK else HttpStatusCode.Unauthorized
             val bytes = Json.encodeToString(hits).toByteArray()
@@ -42,7 +57,11 @@ class SearchTest {
                 val origin = "http://127.0.0.1:${server.address.port}"
                 val user = CurrentUser(2, "Исполнитель", Role.EXECUTOR)
                 val member = ClientSession(user, origin, "jwt")
+                assertThrows(ProjectFailure::class.java) {
+                    runBlocking { client.search.find(member, "я".repeat(201)) }
+                }
                 assertEquals(hits, runBlocking { client.search.find(member, " $text ") })
+                assertEquals(listOf("q=$text"), queries)
                 val failure = assertThrows(ProjectFailure::class.java) {
                     runBlocking { client.search.find(ClientSession(user, origin, "invalid"), text) }
                 }

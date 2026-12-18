@@ -76,15 +76,17 @@ internal fun composeLetter(hub: MailState, item: LetterEditor) {
             Modifier.fillMaxWidth(),
             label = { Text("Текст письма") },
             enabled = !hub.busy,
+            isError = draft.lengthError != null,
             minLines = 4,
             maxLines = 8,
         )
+        draft.lengthError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         draft.files.forEach { file ->
             TextButton(onClick = {
                 draft = draft.copy(files = draft.files - file)
             }, enabled = !hub.busy) { Text("${file.name} · ${fileSize(file.size)}  ×") }
         }
-        letterActions(hub, item, missing.isEmpty())
+        letterActions(hub, item, missing.isEmpty() && draft.lengthError == null)
     }
 }
 

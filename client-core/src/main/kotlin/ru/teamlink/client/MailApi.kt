@@ -17,7 +17,10 @@ internal data class MailDraft(
     val body: String,
     val files: List<PendingFile>,
 ) {
+    val lengthError = letterLengthError(body)
+
     suspend fun prepare(api: FileApi): SendLetter {
+        lengthError?.let { throw ProjectFailure(it) }
         val request = SendLetter(recipients, subject.trim(), body.trim(), files.map { 0L })
         request.error()?.let { throw ProjectFailure(it) }
         return request.copy(fileIds = api.upload(files))

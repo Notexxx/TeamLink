@@ -246,19 +246,21 @@ internal class SharedLayout(
                     draft::edit,
                     Modifier.weight(1f),
                     enabled = !sending,
+                    isError = draft.lengthError != null,
                     maxLines = MESSAGE_LINES,
                     label = { Text("Сообщение") },
                 )
                 Button(
                     onClick = { scope.launch { send(dialog, draft) } },
-                    enabled = !sending && draft.text.isNotBlank() && dialog.loaded,
+                    enabled = !sending && draft.canSend && dialog.loaded,
                 ) { Text(if (draft.retry) "Повторить" else "Отправить") }
             }
+            draft.lengthError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         }
     }
 
     private suspend fun send(dialog: ChatHistory, draft: ChatDraft) {
-        if (sending || draft.text.isBlank()) return
+        if (sending || !draft.canSend) return
         sending = true
         try {
             request {

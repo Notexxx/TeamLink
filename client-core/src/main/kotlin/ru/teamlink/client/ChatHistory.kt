@@ -65,6 +65,8 @@ internal class ChatDraft(private val peer: Long) {
         private set
     private var pending by mutableStateOf<OutgoingMessage?>(null)
     val retry get() = pending != null
+    val lengthError get() = messageLengthError(text)
+    val canSend get() = text.isNotBlank() && lengthError == null
 
     fun edit(value: String) {
         text = value
@@ -72,7 +74,7 @@ internal class ChatDraft(private val peer: Long) {
     }
 
     suspend fun submit(api: ChatApi) {
-        if (text.isBlank()) return
+        if (!canSend) return
         val request = pending ?: OutgoingMessage(peer, text.trim(), UUID.randomUUID().toString())
         pending = request
         val saved = api.send(request)

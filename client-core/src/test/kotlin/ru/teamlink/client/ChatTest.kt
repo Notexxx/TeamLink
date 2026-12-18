@@ -68,6 +68,27 @@ class ChatTest {
     }
 
     @Test
+    fun `oversized draft stays editable without a retry and sends once corrected`() = runBlocking {
+        val draft = ChatDraft(2)
+        val limit = "я".repeat(4_000)
+        draft.edit(" \n ")
+        assertFalse(draft.canSend)
+        draft.submit(sending)
+        draft.edit(" $limit! ")
+        assertFalse(draft.canSend)
+        assertTrue(draft.lengthError.orEmpty().contains("4000"))
+        draft.submit(sending)
+        assertEquals(" $limit! ", draft.text)
+        assertFalse(draft.retry)
+        assertTrue(receiving.history(1).isEmpty())
+        draft.edit(" $limit\n")
+        assertTrue(draft.canSend)
+        draft.submit(sending)
+        assertEquals(limit, receiving.history(1).single().body)
+        assertEquals("", draft.text)
+    }
+
+    @Test
     fun `lost acknowledgement preserves UUID and retry creates a single message`() = runBlocking {
         val sent = mutableListOf<String>()
         val network = object : ChatApi by sending {

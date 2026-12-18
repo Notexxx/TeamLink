@@ -10,22 +10,28 @@ import ru.teamlink.shared.dto.Destination
 import ru.teamlink.shared.dto.ResultKind
 import ru.teamlink.shared.dto.SearchHit
 
+private fun checkedQuery(query: String): String {
+    searchHint(query)?.let { throw ProjectFailure(it) }
+    return query.trim()
+}
+
 internal fun interface SearchApi {
     suspend fun find(session: ClientSession, query: String): List<SearchHit>
 }
 
 internal class KtorSearch(private val http: HttpClient) : SearchApi {
-    override suspend fun find(session: ClientSession, query: String): List<SearchHit> =
-        http.get(origin(session.server) + ApiPaths.SEARCH) {
+    override suspend fun find(session: ClientSession, query: String): List<SearchHit> {
+        val text = checkedQuery(query)
+        return http.get(origin(session.server) + ApiPaths.SEARCH) {
             bearerAuth(session.token)
-            parameter("q", query.trim())
+            parameter("q", text)
         }.result("Уточните поисковый запрос.")
+    }
 }
 
 internal class TestSearch(private val client: DesktopApi) : SearchApi {
     override suspend fun find(session: ClientSession, query: String): List<SearchHit> = buildList {
-        val text = query.trim()
-        if (text.length < 2) throw ProjectFailure("Введите хотя бы два символа.")
+        val text = checkedQuery(query)
         addAll(projectHits(session, text))
         val box = client.mail(session)
         for (row in box.mail(false) + box.mail(true)) {

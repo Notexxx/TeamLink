@@ -66,9 +66,10 @@ internal class SearchState {
 internal fun searchPage(hub: SearchHub) {
     val search = hub.search
     val text = search.query.trim()
+    val hint = searchHint(text)
     var results by remember(text) { mutableStateOf<List<SearchHit>?>(null) }
     LaunchedEffect(text) {
-        if (text.length >= 2) {
+        if (hint == null) {
             delay(SEARCH_DELAY)
             hub.load {
                 val rows = hub.client.search.find(hub.session, text)
@@ -81,7 +82,7 @@ internal fun searchPage(hub: SearchHub) {
         searchInput(hub)
         val matches = results
         when {
-            text.length < 2 -> Text("Введите хотя бы два символа")
+            hint != null -> Text(hint)
             hub.error != null -> Text(hub.error.orEmpty(), color = MaterialTheme.colorScheme.error)
             matches == null -> LinearProgressIndicator(Modifier.fillMaxWidth())
             matches.isEmpty() -> Text("Ничего не найдено")
