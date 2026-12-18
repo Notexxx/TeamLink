@@ -38,9 +38,11 @@ import ru.teamlink.client.ClientSession
 import ru.teamlink.client.CommentPanel
 import ru.teamlink.client.ProjectFailure
 import ru.teamlink.client.Screen
+import ru.teamlink.client.categoryColor
 import ru.teamlink.client.filterChoice
 import ru.teamlink.client.timeLabel
 import ru.teamlink.client.topicForm
+import ru.teamlink.shared.dto.CategoryChange
 import ru.teamlink.shared.dto.ProjectDto
 import ru.teamlink.shared.dto.Topic
 import ru.teamlink.shared.dto.TopicCategory
@@ -75,6 +77,7 @@ internal class TopicsScreen(
     private var categories by mutableStateOf(emptyList<TopicCategory>())
     private var filter by mutableStateOf(TopicFilter())
     private var editing by mutableStateOf(false)
+    private var summary by mutableStateOf(false)
     private var original by mutableStateOf<Topic?>(null)
     private var busy by mutableStateOf(false)
     private var error by mutableStateOf<String?>(null)
@@ -111,7 +114,10 @@ internal class TopicsScreen(
             if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
             LazyColumn(Modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 item {
-                    Text("Темы проекта  ·  ${visible.size}", style = MaterialTheme.typography.titleLarge)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Темы проекта  ·  ${visible.size}", style = MaterialTheme.typography.titleLarge)
+                        TextButton(onClick = { summary = true }, enabled = !busy) { Text("Категории и сводка") }
+                    }
                     if (project.isArchived) Text("Проект в архиве. Доступен только просмотр.")
                     filters()
                     if (!editing) error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
@@ -122,12 +128,30 @@ internal class TopicsScreen(
                 items(visible, key = { it.id }) { row -> topicRow(row) }
             }
         }
+        if (summary) summaryDialog()
         if (editing) {
             topicForm(original, categories, busy, error, cancel = {
                 editing = false
                 error = null
             }) { draft -> scope.launch { save(draft) } }
         }
+    }
+
+    @Composable
+    private fun summaryDialog() {
+        val scope = rememberCoroutineScope()
+        categoryDialog(categories, rows, !busy && !project.isArchived, error, close = {
+            if (!busy) {
+                summary = false
+                error = null
+            }
+        }) { id, change -> scope.launch { saveCategory(id, change) } }
+    }
+
+    private suspend fun saveCategory(id: Long?, change: CategoryChange) = request {
+        val saved = topics.category(project.id, id, change)
+        categories = categories.filterNot { it.id == saved.id } + saved
+        summary = false
     }
 
     @Composable
@@ -155,10 +179,11 @@ internal class TopicsScreen(
         val scope = rememberCoroutineScope()
         val open = row.status == TopicStatus.OPEN
         val status = if (open) "Открыта" else "Закрыта"
-        val category = categories.find { it.id == row.categoryId }?.name ?: "Без категории"
+        val label = categories.find { it.id == row.categoryId }
+        val category = label?.name ?: "Без категории"
         Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("$status   ·   $category", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                Text("$status   ·   $category", color = categoryColor(label?.color), fontWeight = FontWeight.Bold)
                 Text(row.title, style = MaterialTheme.typography.titleMedium)
                 if (row.body.isNotBlank()) Text(row.body)
                 TextButton(onClick = { discuss(row) }, enabled = !busy) { Text("Комментарии и вложения") }

@@ -35,6 +35,7 @@ import ru.teamlink.client.ClientSession
 import ru.teamlink.client.CommentPanel
 import ru.teamlink.client.ProjectFailure
 import ru.teamlink.client.Screen
+import ru.teamlink.client.categoryColor
 import ru.teamlink.client.filterChoice
 import ru.teamlink.client.timeLabel
 import ru.teamlink.client.topicForm
@@ -127,9 +128,9 @@ internal class TopicScreen(
     private fun card(row: Topic) {
         Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceVariant) {
             Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                val label = categories.find { it.id == row.categoryId }?.name ?: "Без категории"
+                val label = categories.find { it.id == row.categoryId }
                 val state = if (row.status == TopicStatus.OPEN) "Открыта" else "Закрыта"
-                Text("$label  ·  $state", color = MaterialTheme.colorScheme.primary)
+                Text("${label?.name ?: "Без категории"}  ·  $state", color = categoryColor(label?.color))
                 Text(row.title, style = MaterialTheme.typography.titleLarge)
                 if (row.body.isNotBlank()) Text(row.body)
                 TextButton(onClick = { discuss(row) }, enabled = !busy) { Text("Комментарии и вложения") }

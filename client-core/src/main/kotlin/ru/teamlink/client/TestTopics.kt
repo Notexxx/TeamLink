@@ -1,5 +1,6 @@
 package ru.teamlink.client
 
+import ru.teamlink.shared.dto.CategoryChange
 import ru.teamlink.shared.dto.CurrentUser
 import ru.teamlink.shared.dto.ProjectDto
 import ru.teamlink.shared.dto.Topic
@@ -19,6 +20,8 @@ internal class TestTopics(private val projects: TestProjects) {
         TopicCategory(4, "Прочее"),
     )
     private val byProject = mutableMapOf<Long, MutableList<Topic>>()
+    private val custom = mutableMapOf<Long, TopicCategory>()
+    private var nextCategory = categories.maxOf { it.id } + 1
     private var nextId = 1L
     private val manager = TopicAuthor(1, "Менеджер")
     private val replies = TestComments()
@@ -41,6 +44,19 @@ internal class TestTopics(private val projects: TestProjects) {
         override suspend fun categories(projectId: Long): List<TopicCategory> {
             checkAccess(projectId)
             return this@TestTopics.categories(projectId)
+        }
+
+        override suspend fun category(projectId: Long, id: Long?, change: CategoryChange): TopicCategory {
+            checkAccess(projectId)
+            val project = project(projectId)
+            val own = id == null || custom[id]?.projectId == projectId
+            if (project.ownerId != user.id || project.isArchived || !own) {
+                throw ProjectFailure("Изменение категории недоступно.")
+            }
+            change.error(categories(projectId), id)?.let { throw ProjectFailure(it) }
+            val row = TopicCategory(id ?: nextCategory++, change.name.trim(), change.color, projectId)
+            custom[row.id] = row
+            return row
         }
 
         override suspend fun list(projectId: Long): List<Topic> {
@@ -73,7 +89,7 @@ internal class TestTopics(private val projects: TestProjects) {
 
     private suspend fun categories(projectId: Long): List<TopicCategory> {
         project(projectId)
-        return categories
+        return categories + custom.values.filter { it.projectId == projectId }
     }
 
     private suspend fun list(projectId: Long) = rows(project(projectId)).toList()
@@ -119,7 +135,7 @@ internal class TestTopics(private val projects: TestProjects) {
 
     private fun validate(project: ProjectDto, draft: TopicDraft) {
         if (project.isArchived) throw ProjectFailure("Проект в архиве доступен только для чтения.")
-        val missing = categories.none { it.id == draft.categoryId }
+        val missing = categories.none { it.id == draft.categoryId } && custom[draft.categoryId]?.projectId != project.id
         val error = draft.titleError() ?: "Выберите категорию.".takeIf { missing }
         if (error != null) throw ProjectFailure(error)
     }

@@ -126,4 +126,14 @@ fun <T> choice(
 
 fun timeLabel(time: Instant): String = dateTime.format(time.toJavaInstant())
 
+fun categoryColor(value: String?): Color {
+    val rgb = value?.removePrefix("#")?.takeIf { it.length == RGB_LENGTH }?.toIntOrNull(RADIX)
+    return if (rgb == null) fallback else Color(rgb or OPAQUE)
+}
+
+private const val RGB_LENGTH = 6
+private const val RADIX = 16
+private const val OPAQUE = -0x1000000
+private val fallback = Color(0xFF2456A6)
+
 private val dateTime = DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm").withZone(ZoneId.systemDefault())
