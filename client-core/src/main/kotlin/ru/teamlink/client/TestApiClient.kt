@@ -14,6 +14,8 @@ internal class TestApiClient : ApiClient {
         "admin@teamlink.test" to CurrentUser(3, "Администратор", Role.ADMIN),
     )
 
+    override suspend fun probe(server: String) = ConnectionStatus.TEST_MODE
+
     override suspend fun login(server: String, request: LoginRequest): LoginResponse {
         if (request.email !in accounts || request.password != "test") throw LoginFailure(INVALID_LOGIN)
         return LoginResponse(request.email)
