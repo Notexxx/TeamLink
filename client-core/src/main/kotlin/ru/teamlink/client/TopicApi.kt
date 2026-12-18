@@ -9,12 +9,14 @@ import io.ktor.client.request.setBody
 import io.ktor.http.ContentType
 import io.ktor.http.contentType
 import ru.teamlink.shared.api.ApiPaths
+import ru.teamlink.shared.dto.CategoryChange
 import ru.teamlink.shared.dto.Topic
 import ru.teamlink.shared.dto.TopicCategory
 import ru.teamlink.shared.dto.TopicChange
 import ru.teamlink.shared.dto.TopicDraft
 
 interface TopicApi {
+    suspend fun category(projectId: Long, id: Long?, change: CategoryChange): TopicCategory
     val comments: CommentApi
     suspend fun categories(projectId: Long): List<TopicCategory>
     suspend fun list(projectId: Long): List<Topic>
@@ -28,6 +30,24 @@ internal class KtorTopics(
     private val token: String,
 ) : TopicApi {
     override val comments: CommentApi = KtorComments(http, origin, token)
+
+    override suspend fun category(projectId: Long, id: Long?, change: CategoryChange): TopicCategory {
+        change.error(emptyList(), id)?.let { throw ProjectFailure(it) }
+        val response = if (id == null) {
+            http.post(origin + ApiPaths.categories(projectId)) {
+                bearerAuth(token)
+                contentType(ContentType.Application.Json)
+                setBody(change)
+            }
+        } else {
+            http.patch(origin + ApiPaths.category(id)) {
+                bearerAuth(token)
+                contentType(ContentType.Application.Json)
+                setBody(change)
+            }
+        }
+        return response.result("Такая категория уже есть.")
+    }
 
     override suspend fun categories(projectId: Long): List<TopicCategory> =
         http.get(origin + ApiPaths.categories(projectId)) { bearerAuth(token) }.result(TOPIC_CONFLICT)

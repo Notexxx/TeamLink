@@ -7,6 +7,7 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Test
+import ru.teamlink.shared.dto.CategoryChange
 import ru.teamlink.shared.dto.CreateProjectRequest
 import ru.teamlink.shared.dto.CurrentUser
 import ru.teamlink.shared.dto.Topic
@@ -24,6 +25,26 @@ class TopicsTest {
     private val manager = CurrentUser(1, "Менеджер", Role.MANAGER)
     private val session = ClientSession(manager, LOCAL, "manager@teamlink.test")
     private val draft = TopicDraft("Макет", "Проверить", 1)
+
+    @Test
+    fun `categories belong to the owner project and standard labels cannot be overwritten`() = runBlocking {
+        val client = TestApiClient()
+        val api = client.topics(session)
+        val member = CurrentUser(2, "Исполнитель", Role.EXECUTOR)
+        val participant = client.topics(ClientSession(member, LOCAL, "executor@teamlink.test"))
+        val change = CategoryChange("Дизайн", "#166B60")
+        val row = api.category(1, null, change)
+        assertEquals(row, participant.categories(1).single { it.id == row.id })
+        assertThrows(ProjectFailure::class.java) { runBlocking { participant.category(1, row.id, change) } }
+        api.create(1, draft.copy(categoryId = row.id))
+        assertThrows(ProjectFailure::class.java) { runBlocking { api.category(1, null, change) } }
+        assertThrows(ProjectFailure::class.java) { runBlocking { api.category(1, 1, change) } }
+        assertThrows(ProjectFailure::class.java) { runBlocking { api.category(2, row.id, change) } }
+        assertThrows(ProjectFailure::class.java) { runBlocking { api.create(2, draft.copy(categoryId = row.id)) } }
+        assertThrows(ProjectFailure::class.java) { runBlocking { api.category(3, null, change) } }
+        val renamed = api.category(1, row.id, change.copy(name = "Интерфейс"))
+        assertEquals("Интерфейс", renamed.name)
+    }
 
     @Test
     fun `topics are scoped to project and open count follows status`() = runBlocking {
@@ -69,19 +90,25 @@ class TopicsTest {
         assertThrows(ProjectFailure::class.java) { runBlocking { topics.create(1, draft.copy(categoryId = -1)) } }
     }
 
+    private fun sampleTopic() = Topic(
+        7,
+        draft.categoryId,
+        draft.title,
+        draft.body,
+        TopicAuthor(manager.id, manager.fullName),
+        TopicStatus.OPEN,
+        Instant.fromEpochSeconds(0),
+    )
+
     @Test
-    fun `topic requests use bearer and status patch sends no other fields`() = runBlocking {
+    fun `topic and category requests use bearer and send only changed fields`() = runBlocking {
         val category = TopicCategory(1, "Задача")
-        val row = Topic(
-            7,
-            1,
-            draft.title,
-            draft.body,
-            TopicAuthor(1, "Менеджер"),
-            TopicStatus.OPEN,
-            Instant.fromEpochSeconds(0),
-        )
+        val row = sampleTopic()
         val closed = row.copy(status = TopicStatus.CLOSED)
+        val custom = TopicCategory(5, "Дизайн", "#166B60", 1)
+        val renamed = custom.copy(name = "Макеты")
+        val create = CategoryChange(custom.name, custom.color)
+        val rename = create.copy(name = renamed.name)
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
         val requests = mutableListOf<String>()
         server.createContext("/") { exchange ->
@@ -90,6 +117,8 @@ class TopicsTest {
             val body = exchange.requestBody.bufferedReader().use { it.readText() }
             requests += "$method ${exchange.requestURI} $auth $body".trim()
             val json = when {
+                exchange.requestURI.path.endsWith("categories/5") -> Json.encodeToString(renamed)
+                method == "POST" && exchange.requestURI.path.endsWith("categories") -> Json.encodeToString(custom)
                 method == "PATCH" -> Json.encodeToString(closed)
                 method == "POST" -> Json.encodeToString(row)
                 exchange.requestURI.path.endsWith("categories") -> Json.encodeToString(listOf(category))
@@ -104,12 +133,16 @@ class TopicsTest {
             KtorApiClient().use { client ->
                 val api = client.topics(ClientSession(manager, "$LOCAL:${server.address.port}/", "jwt"))
                 assertEquals(listOf(category), api.categories(1))
+                assertEquals(custom, api.category(1, null, create))
+                assertEquals(renamed, api.category(1, custom.id, rename))
                 assertEquals(listOf(row), api.list(1))
                 assertEquals(row, api.create(1, draft))
                 assertEquals(closed, api.update(row.id, TopicChange(status = TopicStatus.CLOSED)))
                 assertEquals(
                     listOf(
                         "GET /api/v1/projects/1/categories Bearer jwt",
+                        "POST /api/v1/projects/1/categories Bearer jwt ${Json.encodeToString(create)}",
+                        "PATCH /api/v1/categories/5 Bearer jwt ${Json.encodeToString(rename)}",
                         "GET /api/v1/projects/1/topics Bearer jwt",
                         "POST /api/v1/projects/1/topics Bearer jwt ${Json.encodeToString(draft)}",
                         """PATCH /api/v1/topics/7 Bearer jwt {"status":"CLOSED"}""",

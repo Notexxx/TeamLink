@@ -11,6 +11,20 @@ data class TopicCategory(val id: Long, val name: String, val color: String = "#6
 data class TopicAuthor(val id: Long, val fullName: String)
 
 @Serializable
+data class CategoryChange(val name: String, val color: String) {
+    fun error(rows: List<TopicCategory>, id: Long?): String? = when {
+        name.isBlank() -> "Введите название категории."
+        name.length > CATEGORY_LIMIT -> "В названии допустимо до $CATEGORY_LIMIT символов."
+        !color.matches(HEX_COLOR) -> "Укажите цвет в формате #RRGGBB."
+        rows.any { it.id != id && it.name.equals(name.trim(), true) } -> "Такая категория уже есть."
+        else -> null
+    }
+}
+
+private const val CATEGORY_LIMIT = 100
+private val HEX_COLOR = Regex("#[0-9a-fA-F]{6}")
+
+@Serializable
 data class Topic(
     val id: Long,
     val categoryId: Long,
