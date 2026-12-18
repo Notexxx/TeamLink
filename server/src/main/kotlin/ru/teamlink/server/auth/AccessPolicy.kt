@@ -46,4 +46,24 @@ class AccessPolicy {
             throw ForbiddenException("Учетная запись деактивирована.")
         }
     }
+
+    /**
+     * Проверяет, что пользователь может управлять проектом и его составом (ТП-01, ТП-02, СТ-04).
+     */
+    fun requireProjectOwner(actor: AuthenticatedUser, ownerId: Long) {
+        val isAllowed = actor.id == ownerId || actor.role == Role.ADMIN
+        if (!isAllowed) {
+            throw ForbiddenException("Управлять проектом может только его владелец или администратор.")
+        }
+    }
+
+    /**
+     * Проверяет, что пользователь имеет доступ к проекту и его составу (СТ-04).
+     */
+    fun requireProjectMember(actor: AuthenticatedUser, ownerId: Long, isActiveMember: Boolean) {
+        val isAllowed = actor.role == Role.ADMIN || actor.id == ownerId || isActiveMember
+        if (!isAllowed) {
+            throw ForbiddenException("Нет доступа к этому проекту.")
+        }
+    }
 }

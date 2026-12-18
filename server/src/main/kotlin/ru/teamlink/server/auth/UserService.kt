@@ -3,6 +3,7 @@ package ru.teamlink.server.auth
 import ru.teamlink.server.common.BadRequestException
 import ru.teamlink.server.common.ConflictException
 import ru.teamlink.server.common.NotFoundException
+import ru.teamlink.shared.dto.Contact
 import ru.teamlink.shared.dto.CreateUserRequest
 import ru.teamlink.shared.dto.UpdateUserRequest
 import ru.teamlink.shared.dto.UserDto
@@ -16,6 +17,12 @@ class UserService(
         accessPolicy.requireAdmin(actor)
         return userRepository.findAll().map { it.toUserDto() }
     }
+
+    fun listContacts(actor: AuthenticatedUser): List<Contact> =
+        userRepository.findAll()
+            .filter { it.isActive && it.id != actor.id }
+            .sortedBy { it.fullName.lowercase() }
+            .map { Contact(id = it.id, fullName = it.fullName, email = it.email) }
 
     fun createUser(actor: AuthenticatedUser, request: CreateUserRequest): UserDto {
         accessPolicy.requireAdmin(actor)

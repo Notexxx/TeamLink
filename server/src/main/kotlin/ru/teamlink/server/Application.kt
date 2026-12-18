@@ -28,6 +28,10 @@ import ru.teamlink.server.common.configureStatusPages
 import ru.teamlink.server.config.AppConfig
 import ru.teamlink.server.config.JwtConfig
 import ru.teamlink.server.db.DatabaseFactory
+import ru.teamlink.server.projects.ExposedProjectRepository
+import ru.teamlink.server.projects.ProjectRepository
+import ru.teamlink.server.projects.ProjectService
+import ru.teamlink.server.projects.projectRoutes
 import ru.teamlink.shared.api.ApiPaths
 import ru.teamlink.shared.dto.HealthResponse
 import java.time.Clock
@@ -38,6 +42,7 @@ fun main() {
     databaseFactory.init()
 
     val userRepository = ExposedUserRepository()
+    val projectRepository = ExposedProjectRepository()
     val passwordHasher = BcryptPasswordHasher()
     if (config.seedDemoUsers) {
         DevUserSeeder(userRepository, passwordHasher).seedIfEmpty()
@@ -51,6 +56,7 @@ fun main() {
             isDatabaseHealthy = databaseFactory::isHealthy,
             jwtConfig = config.jwt,
             userRepository = userRepository,
+            projectRepository = projectRepository,
             passwordHasher = passwordHasher,
         )
     }.start(wait = true)
@@ -60,6 +66,7 @@ fun Application.teamLinkModule(
     isDatabaseHealthy: () -> Boolean = { true },
     jwtConfig: JwtConfig = JwtConfig(),
     userRepository: UserRepository = ExposedUserRepository(),
+    projectRepository: ProjectRepository = ExposedProjectRepository(),
     passwordHasher: PasswordHasher = BcryptPasswordHasher(),
     clock: Clock = Clock.systemUTC(),
 ) {
@@ -78,6 +85,7 @@ fun Application.teamLinkModule(
     val accessPolicy = AccessPolicy()
     val authService = AuthService(userRepository, passwordHasher, jwtService, accessPolicy, clock)
     val userService = UserService(userRepository, passwordHasher, accessPolicy)
+    val projectService = ProjectService(projectRepository, userRepository, accessPolicy)
 
     configureAuthentication(jwtService, userRepository)
 
@@ -93,5 +101,6 @@ fun Application.teamLinkModule(
         }
 
         authRoutes(authService, userService)
+        projectRoutes(projectService)
     }
 }

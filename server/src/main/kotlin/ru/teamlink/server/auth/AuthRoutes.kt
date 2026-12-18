@@ -33,6 +33,11 @@ fun Route.authRoutes(
             call.respond(HttpStatusCode.OK, authService.getCurrentUser(actor))
         }
 
+        get(ApiPaths.CONTACTS) {
+            val actor = call.requireAuthenticatedUser()
+            call.respond(HttpStatusCode.OK, userService.listContacts(actor))
+        }
+
         get(ApiPaths.USERS) {
             val actor = call.requireAuthenticatedUser()
             call.respond(HttpStatusCode.OK, userService.listUsers(actor))
