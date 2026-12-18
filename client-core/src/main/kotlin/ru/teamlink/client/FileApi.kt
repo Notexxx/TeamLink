@@ -26,7 +26,7 @@ import ru.teamlink.shared.dto.FILE_LIMIT
 import ru.teamlink.shared.dto.MAX_FILE_SIZE
 import ru.teamlink.shared.dto.UploadedFile
 
-internal interface FileApi {
+interface FileApi {
     suspend fun upload(files: List<PendingFile>): List<Long>
     suspend fun download(fileId: Long): ByteArray
 }

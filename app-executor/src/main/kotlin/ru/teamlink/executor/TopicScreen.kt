@@ -32,6 +32,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import ru.teamlink.client.ApiClient
 import ru.teamlink.client.ClientSession
+import ru.teamlink.client.CommentPanel
 import ru.teamlink.client.ProjectFailure
 import ru.teamlink.client.Screen
 import ru.teamlink.client.filterChoice
@@ -46,11 +47,12 @@ import java.io.IOException
 
 internal class TopicScreen(
     api: ApiClient,
-    session: ClientSession,
+    private val session: ClientSession,
     private val project: ProjectDto,
     private val logout: () -> Unit,
     private val back: () -> Unit,
 ) : Screen(api) {
+    private var discussion by mutableStateOf<CommentPanel?>(null)
     private val topics = api.topics(session)
     private var rows by mutableStateOf(emptyList<Topic>())
     private var categories by mutableStateOf(emptyList<TopicCategory>())
@@ -62,6 +64,10 @@ internal class TopicScreen(
 
     @Composable
     override fun Content() {
+        discussion?.let {
+            it.content()
+            return
+        }
         val scope = rememberCoroutineScope()
         LaunchedEffect(Unit) { refresh() }
         val visible = rows.filter {
@@ -120,11 +126,19 @@ internal class TopicScreen(
                 Text("$label  ·  $state", color = MaterialTheme.colorScheme.primary)
                 Text(row.title, style = MaterialTheme.typography.titleLarge)
                 if (row.body.isNotBlank()) Text(row.body)
+                TextButton(onClick = { discuss(row) }, enabled = !busy) { Text("Комментарии и вложения") }
                 Text(
                     "${row.author.fullName} · ${timeLabel(row.lastActivityAt)}",
                     style = MaterialTheme.typography.bodySmall,
                 )
             }
+        }
+    }
+
+    private fun discuss(row: Topic) {
+        val label = categories.find { it.id == row.categoryId }?.name ?: "Без категории"
+        discussion = CommentPanel(topics.comments, session.user.id, row, project.isArchived, logout, label) {
+            discussion = null
         }
     }
 
