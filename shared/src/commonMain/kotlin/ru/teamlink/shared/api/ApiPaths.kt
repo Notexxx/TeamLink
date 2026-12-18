@@ -17,5 +17,7 @@ object ApiPaths {
     const val ME = "$API_V1/users/me"
     const val USERS = "$API_V1/users"
 
+    fun user(id: Long) = "$USERS/$id"
+
     fun projectMembers(projectId: Long): String = PROJECT_MEMBERS.replace("{id}", projectId.toString())
 }
