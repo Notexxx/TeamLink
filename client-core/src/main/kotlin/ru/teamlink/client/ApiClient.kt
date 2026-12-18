@@ -81,7 +81,7 @@ internal class KtorApiClient : DesktopApi {
         http.get(origin(server) + ApiPaths.ME) { bearerAuth(token) }.checkedBody()
 
     override fun projects(session: ClientSession): ProjectApi =
-        KtorProjects(http, origin(session.server) + ApiPaths.PROJECTS, session.token)
+        KtorProjects(http, origin(session.server), session.token)
 
     override fun close() = http.close()
 

@@ -15,14 +15,17 @@ import io.ktor.http.contentType
 import io.ktor.http.isSuccess
 import io.ktor.serialization.ContentConvertException
 import kotlinx.serialization.SerializationException
+import ru.teamlink.shared.api.ApiPaths
 import ru.teamlink.shared.dto.CreateProjectRequest
 import ru.teamlink.shared.dto.DUPLICATE_PROJECT
 import ru.teamlink.shared.dto.ProjectDto
+import ru.teamlink.shared.dto.ProjectMemberDto
 import ru.teamlink.shared.dto.UpdateProjectRequest
 import java.io.IOException
 
 interface ProjectApi {
     suspend fun list(): List<ProjectDto>
+    suspend fun members(projectId: Long): List<ProjectMemberDto>
     suspend fun create(request: CreateProjectRequest): ProjectDto
     suspend fun update(id: Long, request: UpdateProjectRequest): ProjectDto
 }
@@ -31,10 +34,15 @@ class ProjectFailure(val reason: String, val expired: Boolean = false) : IOExcep
 
 internal class KtorProjects(
     private val http: HttpClient,
-    private val url: String,
+    private val origin: String,
     private val token: String,
 ) : ProjectApi {
+    private val url = origin + ApiPaths.PROJECTS
+
     override suspend fun list(): List<ProjectDto> = http.get(url) { bearerAuth(token) }.result()
+
+    override suspend fun members(projectId: Long): List<ProjectMemberDto> =
+        http.get(origin + ApiPaths.projectMembers(projectId)) { bearerAuth(token) }.result()
 
     override suspend fun create(request: CreateProjectRequest): ProjectDto = http.post(url) {
         bearerAuth(token)
