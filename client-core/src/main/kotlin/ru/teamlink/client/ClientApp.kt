@@ -20,9 +20,10 @@ abstract class ClientApp(private val title: String, private val primary: Color) 
 
     fun run() {
         val testMode = System.getenv("TEAMLINK_AUTH_MOCK") == "true"
-        val api = if (testMode) TestApiClient() else KtorApiClient()
+        val api: DesktopApi = if (testMode) TestApiClient() else KtorApiClient()
         api.use {
-            val auth = AuthStore(api, requiredRoles())
+            val address = if (testMode) null else ServerAddress.forUser()
+            val auth = AuthStore(api, requiredRoles(), address)
             application {
                 Window(
                     onCloseRequest = ::exitApplication,
@@ -35,10 +36,13 @@ abstract class ClientApp(private val title: String, private val primary: Color) 
                         when (val current = state) {
                             is AuthState.SignedIn -> {
                                 val screen = remember(current) { workspace(api, current.session, auth::logout) }
-                                if (screen == null) {
-                                    AccountPanel(title, current.user, auth::logout)
-                                } else {
-                                    screen.Content()
+                                val shared = remember(current) { SharedLayout(api, current.session, auth::logout) }
+                                shared.layout {
+                                    if (screen == null) {
+                                        AccountPanel(title, current.user, auth::logout)
+                                    } else {
+                                        screen.Content()
+                                    }
                                 }
                             }
 

@@ -55,27 +55,27 @@ internal class KtorProjects(
         contentType(ContentType.Application.Json)
         setBody(request)
     }.result()
+}
 
-    private suspend inline fun <reified T> HttpResponse.result(): T {
-        if (status.isSuccess()) return readBody<T>()
-        throw when (status) {
-            HttpStatusCode.Unauthorized -> ProjectFailure("Войдите заново.", expired = true)
-            HttpStatusCode.Forbidden -> ProjectFailure("Недостаточно прав для этого действия.")
-            HttpStatusCode.Conflict -> ProjectFailure(DUPLICATE_PROJECT)
-            HttpStatusCode.NotFound -> ProjectFailure("Проект или раздел проектов недоступен на сервере.")
-            else -> ProjectFailure("Сервер отклонил запрос. Попробуйте ещё раз.")
-        }
+internal suspend inline fun <reified T> HttpResponse.result(conflict: String = DUPLICATE_PROJECT): T {
+    if (status.isSuccess()) return readBody<T>()
+    throw when (status) {
+        HttpStatusCode.Unauthorized -> ProjectFailure("Войдите заново.", expired = true)
+        HttpStatusCode.Forbidden -> ProjectFailure("Недостаточно прав для этого действия.")
+        HttpStatusCode.Conflict -> ProjectFailure(conflict)
+        HttpStatusCode.NotFound -> ProjectFailure("Запрошенный раздел недоступен на сервере.")
+        else -> ProjectFailure("Сервер отклонил запрос. Попробуйте ещё раз.")
     }
+}
 
-    private suspend inline fun <reified T> HttpResponse.readBody(): T = try {
-        body<T>()
-    } catch (_: ContentConvertException) {
-        throw ProjectFailure(INVALID_PROJECT_RESPONSE)
-    } catch (_: NoTransformationFoundException) {
-        throw ProjectFailure(INVALID_PROJECT_RESPONSE)
-    } catch (_: SerializationException) {
-        throw ProjectFailure(INVALID_PROJECT_RESPONSE)
-    }
+internal suspend inline fun <reified T> HttpResponse.readBody(): T = try {
+    body<T>()
+} catch (_: ContentConvertException) {
+    throw ProjectFailure(INVALID_PROJECT_RESPONSE)
+} catch (_: NoTransformationFoundException) {
+    throw ProjectFailure(INVALID_PROJECT_RESPONSE)
+} catch (_: SerializationException) {
+    throw ProjectFailure(INVALID_PROJECT_RESPONSE)
 }
 
 private const val INVALID_PROJECT_RESPONSE = "Не удалось прочитать ответ сервера."

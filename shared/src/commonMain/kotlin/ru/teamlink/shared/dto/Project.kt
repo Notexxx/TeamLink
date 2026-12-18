@@ -12,6 +12,7 @@ data class ProjectDto(
     val isArchived: Boolean,
     val memberCount: Int,
     val openTopicCount: Int,
+    val unreadCommentCount: Int? = null,
 )
 
 @Serializable

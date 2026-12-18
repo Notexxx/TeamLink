@@ -42,6 +42,11 @@ internal class TestProjects : ProjectApi {
         projectNameError(name, projects, id)?.let { throw ProjectFailure(it) }
     }
 
+    fun updateOpenCount(projectId: Long, count: Int) {
+        val index = projects.indexOfFirst { it.id == projectId }
+        projects[index] = projects[index].copy(openTopicCount = count)
+    }
+
     override suspend fun update(id: Long, request: UpdateProjectRequest): ProjectDto {
         val old = projects.find { it.id == id } ?: throw ProjectFailure("Проект не найден.")
         if (old.isArchived && request != UpdateProjectRequest(isArchived = false)) {

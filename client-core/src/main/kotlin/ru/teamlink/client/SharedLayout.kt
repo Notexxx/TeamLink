@@ -1,0 +1,232 @@
+package ru.teamlink.client
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
+import ru.teamlink.shared.dto.Contact
+import ru.teamlink.shared.dto.Message
+import java.io.IOException
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import kotlin.time.toJavaInstant
+
+internal class SharedLayout(
+    api: DesktopApi,
+    private val session: ClientSession,
+    private val logout: () -> Unit,
+) : Screen(api) {
+    private val chat = api.chat(session)
+    private val drafts = mutableMapOf<Long, ChatDraft>()
+    private var contacts by mutableStateOf(emptyList<Contact>())
+    private var peer by mutableStateOf<Long?>(null)
+    private var open by mutableStateOf(false)
+    private var query by mutableStateOf("")
+    private var retry by mutableStateOf<Int?>(null)
+    private var error by mutableStateOf<String?>(null)
+    private var history by mutableStateOf<ChatHistory?>(null)
+    private var sending by mutableStateOf(false)
+
+    @Composable
+    internal fun layout(workspace: @Composable () -> Unit) {
+        Column(Modifier.fillMaxSize()) {
+            Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(!open, { open = false }, { Text("Рабочая область") }, enabled = !sending)
+                FilterChip(open, { open = true }, { Text("Сообщения") })
+            }
+            Box(Modifier.weight(1f)) {
+                if (open) Content() else workspace()
+            }
+        }
+    }
+
+    @Composable
+    override fun Content() {
+        val scope = rememberCoroutineScope()
+        LaunchedEffect(Unit) {
+            retry = null
+            reload()
+            chat.events.collect { event ->
+                retry = (event as? LiveEvent.Retry)?.seconds
+                if (event == LiveEvent.Refresh) reload()
+            }
+        }
+        Row(Modifier.fillMaxSize()) {
+            directory()
+            Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        contacts.find { it.id == peer }?.fullName ?: "Выберите собеседника",
+                        Modifier.weight(1f),
+                        style = MaterialTheme.typography.titleLarge,
+                    )
+                    TextButton(onClick = { scope.launch { reload() } }) { Text("Обновить") }
+                    TextButton(onClick = logout) { Text("Выйти") }
+                }
+                retry?.let { Text("Связь прервана. Повторное подключение через $it с.") }
+                error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                val current = history
+                val id = peer
+                if (id != null && current != null) {
+                    key(id) { conversation(current, drafts.getOrPut(id) { ChatDraft(id) }) }
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun directory() {
+        val scope = rememberCoroutineScope()
+        val filtered = contacts.filter {
+            it.fullName.contains(query.trim(), true) || it.email.contains(query.trim(), true)
+        }
+        LazyColumn(Modifier.width(270.dp).background(panel).padding(12.dp)) {
+            item {
+                OutlinedTextField(query, { query = it }, singleLine = true, label = { Text("Найти сотрудника") })
+                if (filtered.isEmpty()) Text("Нет доступных контактов", Modifier.padding(12.dp))
+            }
+            items(filtered, key = { it.id }) { contact ->
+                Surface(
+                    onClick = {
+                        peer = contact.id
+                        val dialog = ChatHistory(chat, session.user.id, contact.id)
+                        history = dialog
+                        scope.launch { request { dialog.refresh() } }
+                    },
+                    enabled = !sending,
+                    color = if (contact.id == peer) Color.White else panel,
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                    shape = MaterialTheme.shapes.medium,
+                ) {
+                    Column(Modifier.padding(12.dp)) {
+                        Text(contact.fullName, style = MaterialTheme.typography.titleSmall)
+                        Text(contact.email, style = MaterialTheme.typography.bodySmall)
+                        Text(if (contact.online) "В сети" else "Не в сети", color = MaterialTheme.colorScheme.primary)
+                    }
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun conversation(dialog: ChatHistory, draft: ChatDraft) {
+        val list = rememberLazyListState()
+        val scope = rememberCoroutineScope()
+        val rows = dialog.messages
+        LaunchedEffect(rows.lastOrNull()?.id) {
+            if (rows.isNotEmpty()) list.scrollToItem(rows.lastIndex)
+        }
+        Column(Modifier.fillMaxSize()) {
+            if (dialog.more) {
+                TextButton(onClick = { scope.launch { request { dialog.loadMore() } } }) {
+                    Text("Загрузить предыдущие")
+                }
+            }
+            LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = list) {
+                if (rows.isEmpty() && dialog.loaded) item { Text("Начните диалог") }
+                items(rows, key = { it.id }) { row -> bubble(row, row.senderId == session.user.id) }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    draft.text,
+                    draft::edit,
+                    Modifier.weight(1f),
+                    enabled = !sending,
+                    maxLines = MESSAGE_LINES,
+                    label = { Text("Сообщение") },
+                )
+                Button(
+                    onClick = { scope.launch { send(dialog, draft) } },
+                    enabled = !sending && draft.text.isNotBlank() && dialog.loaded,
+                ) { Text(if (draft.retry) "Повторить" else "Отправить") }
+            }
+        }
+    }
+
+    private suspend fun send(dialog: ChatHistory, draft: ChatDraft) {
+        if (sending || draft.text.isBlank()) return
+        sending = true
+        try {
+            request {
+                draft.submit(chat)
+                dialog.refresh()
+            }
+        } finally {
+            sending = false
+        }
+    }
+
+    private suspend fun reload() = request {
+        contacts = chat.contacts().filterNot { it.id == session.user.id }
+        if (contacts.none { it.id == peer }) {
+            peer = null
+            history = null
+        }
+        history?.refresh()
+    }
+
+    private suspend fun request(action: suspend () -> Unit) {
+        error = null
+        try {
+            action()
+        } catch (failure: ChatFailure) {
+            currentCoroutineContext().ensureActive()
+            if (failure.forbidden) {
+                peer = null
+                history = null
+            }
+            if (failure.expired) logout() else error = failure.message
+        } catch (_: IOException) {
+            error = "Не удалось связаться с сервером. Повторите попытку."
+        }
+    }
+}
+
+@Composable
+private fun bubble(row: Message, own: Boolean) {
+    Box(
+        Modifier.fillMaxWidth().padding(vertical = 4.dp),
+        contentAlignment = if (own) Alignment.CenterEnd else Alignment.CenterStart,
+    ) {
+        val color = if (own) MaterialTheme.colorScheme.primary.copy(alpha = 0.1f) else panel
+        Column(Modifier.widthIn(max = 440.dp).background(color, MaterialTheme.shapes.medium).padding(12.dp)) {
+            Text(row.body)
+            val receipt = if (own && row.read) "  ·  прочитано" else ""
+            Text(stamp.format(row.sentAt.toJavaInstant()) + receipt, style = MaterialTheme.typography.bodySmall)
+        }
+    }
+}
+
+private const val MESSAGE_LINES = 5
+private val panel = Color(0xFFF3F6FB)
+private val stamp = DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm").withZone(ZoneId.systemDefault())
