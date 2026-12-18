@@ -2,6 +2,7 @@ package ru.teamlink.server.discussions
 
 import ru.teamlink.server.auth.UserRepository
 import ru.teamlink.server.common.BadRequestException
+import ru.teamlink.server.files.InMemoryFileRepository
 import ru.teamlink.shared.model.TopicStatus
 import java.time.Clock
 import java.time.OffsetDateTime
@@ -129,6 +130,8 @@ class InMemoryTopicRepository(
 class InMemoryCommentRepository(
     private val userRepository: UserRepository,
     private val clock: Clock = Clock.systemUTC(),
+    private val fileRepository: InMemoryFileRepository? = null,
+    private val projectForTopic: (Long) -> Long? = { null },
 ) : CommentRepository {
     private val commentSequence = AtomicLong(0L)
     private val attachmentSequence = AtomicLong(0L)
@@ -173,19 +176,19 @@ class InMemoryCommentRepository(
     override fun findById(id: Long): CommentRecord? = comments[id]?.toRecord()
 
     override fun create(data: NewCommentData): CommentRecord {
-        if (data.fileIds.isNotEmpty()) {
-            val found = data.fileIds.mapNotNull { attachments[it] }
-            val allValid = found.size == data.fileIds.size && found.all { attachment ->
-                attachment.uploaderId == data.authorId &&
-                    attachment.commentId == null &&
-                    attachment.letterId == null
-            }
-            if (!allValid) {
-                throw BadRequestException("Некоторые вложения недоступны или уже привязаны.")
-            }
+        val externalFiles = fileRepository
+        if (externalFiles == null && data.fileIds.isNotEmpty()) {
+            validateLocalAttachments(data.fileIds, data.authorId)
         }
 
         val id = commentSequence.incrementAndGet()
+        if (externalFiles != null && data.fileIds.isNotEmpty()) {
+            val projectId = checkNotNull(projectForTopic(data.topicId)) {
+                "Project not found for topic ${data.topicId}"
+            }
+            externalFiles.attachToComment(data.fileIds, data.authorId, id, projectId)
+        }
+
         val stored = StoredComment(
             id = id,
             topicId = data.topicId,
@@ -196,12 +199,26 @@ class InMemoryCommentRepository(
         )
         comments[id] = stored
 
-        data.fileIds.forEach { fileId ->
-            val current = checkNotNull(attachments[fileId])
-            attachments[fileId] = current.copy(commentId = id)
+        if (externalFiles == null) {
+            data.fileIds.forEach { fileId ->
+                val current = checkNotNull(attachments[fileId])
+                attachments[fileId] = current.copy(commentId = id)
+            }
         }
 
         return stored.toRecord()
+    }
+
+    private fun validateLocalAttachments(fileIds: List<Long>, authorId: Long) {
+        val found = fileIds.mapNotNull { attachments[it] }
+        val allValid = found.size == fileIds.size && found.all { attachment ->
+            attachment.uploaderId == authorId &&
+                attachment.commentId == null &&
+                attachment.letterId == null
+        }
+        if (!allValid) {
+            throw BadRequestException("Некоторые вложения недоступны или уже привязаны.")
+        }
     }
 
     override fun update(id: Long, data: UpdateCommentData): CommentRecord? {
@@ -215,7 +232,7 @@ class InMemoryCommentRepository(
         val author = checkNotNull(userRepository.findById(authorId)) {
             "User $authorId not found in InMemoryUserRepository"
         }
-        val files = attachments.values
+        val files = fileRepository?.findByComment(id) ?: attachments.values
             .filter { it.commentId == id }
             .sortedBy { it.id }
         return CommentRecord(

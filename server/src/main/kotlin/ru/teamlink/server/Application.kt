@@ -39,12 +39,19 @@ import ru.teamlink.server.discussions.ExposedTopicRepository
 import ru.teamlink.server.discussions.TopicRepository
 import ru.teamlink.server.discussions.TopicService
 import ru.teamlink.server.discussions.discussionRoutes
+import ru.teamlink.server.files.ExposedFileRepository
+import ru.teamlink.server.files.FileRepository
+import ru.teamlink.server.files.FileService
+import ru.teamlink.server.files.FileStorage
+import ru.teamlink.server.files.LocalFileStorage
+import ru.teamlink.server.files.fileRoutes
 import ru.teamlink.server.projects.ExposedProjectRepository
 import ru.teamlink.server.projects.ProjectRepository
 import ru.teamlink.server.projects.ProjectService
 import ru.teamlink.server.projects.projectRoutes
 import ru.teamlink.shared.api.ApiPaths
 import ru.teamlink.shared.dto.HealthResponse
+import java.nio.file.Path
 import java.time.Clock
 
 data class DiscussionRepositories(
@@ -53,12 +60,18 @@ data class DiscussionRepositories(
     val comments: CommentRepository = ExposedCommentRepository(),
 )
 
+data class FileDependencies(
+    val repository: FileRepository = ExposedFileRepository(),
+    val storage: FileStorage = LocalFileStorage(Path.of(AppConfig.DEFAULT_STORAGE_DIR)),
+)
+
 data class ServerDependencies(
     val isDatabaseHealthy: () -> Boolean = { true },
     val jwtConfig: JwtConfig = JwtConfig(),
     val userRepository: UserRepository = ExposedUserRepository(),
     val projectRepository: ProjectRepository = ExposedProjectRepository(),
     val discussions: DiscussionRepositories = DiscussionRepositories(),
+    val files: FileDependencies = FileDependencies(),
     val passwordHasher: PasswordHasher = BcryptPasswordHasher(),
     val clock: Clock = Clock.systemUTC(),
 )
@@ -78,6 +91,10 @@ fun main() {
         isDatabaseHealthy = databaseFactory::isHealthy,
         jwtConfig = config.jwt,
         userRepository = userRepository,
+        files = FileDependencies(
+            repository = ExposedFileRepository(),
+            storage = LocalFileStorage(Path.of(config.storageDir)),
+        ),
         passwordHasher = passwordHasher,
     )
 
@@ -90,16 +107,7 @@ fun main() {
 }
 
 fun Application.teamLinkModule(dependencies: ServerDependencies = ServerDependencies()) {
-    install(CallLogging)
-    install(ContentNegotiation) {
-        json(
-            Json {
-                prettyPrint = true
-                ignoreUnknownKeys = true
-            },
-        )
-    }
-    configureStatusPages()
+    installCorePlugins()
 
     val jwtService = JwtService(dependencies.jwtConfig, dependencies.clock)
     val accessPolicy = AccessPolicy()
@@ -128,6 +136,12 @@ fun Application.teamLinkModule(dependencies: ServerDependencies = ServerDependen
         guard = discussionGuard,
         clock = dependencies.clock,
     )
+    val fileService = FileService(
+        fileRepository = dependencies.files.repository,
+        fileStorage = dependencies.files.storage,
+        projectRepository = dependencies.projectRepository,
+        accessPolicy = accessPolicy,
+    )
 
     configureAuthentication(jwtService, dependencies.userRepository)
 
@@ -145,5 +159,19 @@ fun Application.teamLinkModule(dependencies: ServerDependencies = ServerDependen
         authRoutes(authService, userService)
         projectRoutes(projectService)
         discussionRoutes(categoryService, topicService, commentService)
+        fileRoutes(fileService)
     }
+}
+
+private fun Application.installCorePlugins() {
+    install(CallLogging)
+    install(ContentNegotiation) {
+        json(
+            Json {
+                prettyPrint = true
+                ignoreUnknownKeys = true
+            },
+        )
+    }
+    configureStatusPages()
 }
