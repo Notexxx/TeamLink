@@ -1,7 +1,9 @@
 package ru.teamlink.server.files
 
 import ru.teamlink.server.common.BadRequestException
+import ru.teamlink.server.common.ConflictException
 import ru.teamlink.server.discussions.AttachmentRecord
+import ru.teamlink.server.mail.LetterAttachmentRecord
 import java.time.Clock
 import java.time.OffsetDateTime
 import java.time.ZoneOffset
@@ -52,6 +54,12 @@ class InMemoryFileRepository(
             .sortedBy { it.id }
             .map { it.toDiscussionAttachmentRecord() }
 
+    fun findByLetter(letterId: Long): List<LetterAttachmentRecord> =
+        attachments.values
+            .filter { it.letterId == letterId }
+            .sortedBy { it.id }
+            .map { it.toLetterAttachmentRecord() }
+
     fun attachToComment(fileIds: List<Long>, authorId: Long, commentId: Long, projectId: Long) {
         val rows = fileIds.mapNotNull { attachments[it] }
         val allValid = rows.size == fileIds.size && rows.all { row ->
@@ -73,9 +81,35 @@ class InMemoryFileRepository(
         letterAccess[letterId] = LetterAccess(senderId = senderId, recipientIds = recipientIds)
     }
 
+    fun attachToLetter(fileIds: List<Long>, senderId: Long, letterId: Long, recipientIds: Set<Long>) {
+        if (fileIds.isEmpty()) return
+        val rows = fileIds.mapNotNull { attachments[it] }
+        val allOwned = rows.size == fileIds.size && rows.all { it.uploaderId == senderId }
+        if (!allOwned) {
+            throw BadRequestException("Некоторые вложения не найдены или недоступны.")
+        }
+        val allUnbound = rows.all { it.commentId == null && it.letterId == null }
+        if (!allUnbound) {
+            throw ConflictException("Некоторые вложения уже привязаны к другому комментарию или письму.")
+        }
+        letterAccess[letterId] = LetterAccess(senderId = senderId, recipientIds = recipientIds)
+        fileIds.forEach { fileId ->
+            val current = checkNotNull(attachments[fileId])
+            attachments[fileId] = current.copy(letterId = letterId)
+        }
+    }
+
     private fun StoredAttachmentRecord.toDiscussionAttachmentRecord(): AttachmentRecord = AttachmentRecord(
         id = id,
         commentId = commentId,
+        letterId = letterId,
+        uploaderId = uploaderId,
+        fileName = fileName,
+        size = size,
+    )
+
+    private fun StoredAttachmentRecord.toLetterAttachmentRecord(): LetterAttachmentRecord = LetterAttachmentRecord(
+        id = id,
         letterId = letterId,
         uploaderId = uploaderId,
         fileName = fileName,

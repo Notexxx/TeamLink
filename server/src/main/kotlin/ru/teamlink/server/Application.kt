@@ -15,6 +15,10 @@ import io.ktor.server.routing.routing
 import io.ktor.server.websocket.WebSockets
 import io.ktor.server.websocket.pingPeriod
 import io.ktor.server.websocket.timeout
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.serialization.json.Json
 import ru.teamlink.server.auth.AccessPolicy
 import ru.teamlink.server.auth.AuthService
@@ -48,6 +52,14 @@ import ru.teamlink.server.files.FileService
 import ru.teamlink.server.files.FileStorage
 import ru.teamlink.server.files.LocalFileStorage
 import ru.teamlink.server.files.fileRoutes
+import ru.teamlink.server.mail.AsyncEmailSender
+import ru.teamlink.server.mail.EmailSender
+import ru.teamlink.server.mail.ExposedMailRepository
+import ru.teamlink.server.mail.MailRepository
+import ru.teamlink.server.mail.MailService
+import ru.teamlink.server.mail.NoOpEmailSender
+import ru.teamlink.server.mail.SmtpEmailSender
+import ru.teamlink.server.mail.mailRoutes
 import ru.teamlink.server.messaging.ExposedMessageRepository
 import ru.teamlink.server.messaging.MessageRepository
 import ru.teamlink.server.messaging.MessageService
@@ -82,6 +94,11 @@ data class MessagingDependencies(
     val realtimeHub: RealtimeHub = RealtimeHub(),
 )
 
+data class MailDependencies(
+    val repository: MailRepository = ExposedMailRepository(),
+    val emailSender: EmailSender = NoOpEmailSender,
+)
+
 data class ServerDependencies(
     val isDatabaseHealthy: () -> Boolean = { true },
     val jwtConfig: JwtConfig = JwtConfig(),
@@ -90,6 +107,7 @@ data class ServerDependencies(
     val discussions: DiscussionRepositories = DiscussionRepositories(),
     val files: FileDependencies = FileDependencies(),
     val messaging: MessagingDependencies = MessagingDependencies(),
+    val mail: MailDependencies = MailDependencies(),
     val passwordHasher: PasswordHasher = BcryptPasswordHasher(),
     val clock: Clock = Clock.systemUTC(),
 )
@@ -103,6 +121,7 @@ private class ServerServices(
     val comments: CommentService,
     val files: FileService,
     val messages: MessageService,
+    val mail: MailService,
 )
 
 fun main() {
@@ -116,6 +135,13 @@ fun main() {
         DevUserSeeder(userRepository, passwordHasher).seedIfEmpty()
     }
 
+    val mailScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    val emailSender: EmailSender = if (config.smtp.enabled) {
+        AsyncEmailSender(SmtpEmailSender(config.smtp), mailScope)
+    } else {
+        NoOpEmailSender
+    }
+
     val dependencies = ServerDependencies(
         isDatabaseHealthy = databaseFactory::isHealthy,
         jwtConfig = config.jwt,
@@ -124,11 +150,16 @@ fun main() {
             repository = ExposedFileRepository(),
             storage = LocalFileStorage(Path.of(config.storageDir)),
         ),
+        mail = MailDependencies(
+            repository = ExposedMailRepository(),
+            emailSender = emailSender,
+        ),
         passwordHasher = passwordHasher,
     )
 
     embeddedServer(Netty, port = config.port, host = "0.0.0.0") {
         monitor.subscribe(ApplicationStopped) {
+            mailScope.cancel()
             databaseFactory.close()
         }
         teamLinkModule(dependencies)
@@ -159,6 +190,7 @@ fun Application.teamLinkModule(dependencies: ServerDependencies = ServerDependen
         discussionRoutes(services.categories, services.topics, services.comments)
         fileRoutes(services.files)
         messageRoutes(services.messages, dependencies.messaging.realtimeHub)
+        mailRoutes(services.mail)
     }
 }
 
@@ -208,6 +240,13 @@ private fun createServices(dependencies: ServerDependencies, jwtService: JwtServ
             messageRepository = dependencies.messaging.repository,
             userRepository = dependencies.userRepository,
             realtimePublisher = realtimeHub,
+            clock = dependencies.clock,
+        ),
+        mail = MailService(
+            mailRepository = dependencies.mail.repository,
+            userRepository = dependencies.userRepository,
+            realtimePublisher = realtimeHub,
+            emailSender = dependencies.mail.emailSender,
             clock = dependencies.clock,
         ),
     )
