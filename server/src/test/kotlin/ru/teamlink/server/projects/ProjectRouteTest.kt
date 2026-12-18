@@ -17,6 +17,7 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import ru.teamlink.server.ServerDependencies
 import ru.teamlink.server.auth.BcryptPasswordHasher
 import ru.teamlink.server.auth.DevUserSeeder
 import ru.teamlink.server.auth.InMemoryUserRepository
@@ -190,10 +191,12 @@ class ProjectRouteTest {
         val projectRepository = InMemoryProjectRepository(userRepository)
         application {
             teamLinkModule(
-                isDatabaseHealthy = { true },
-                userRepository = userRepository,
-                projectRepository = projectRepository,
-                passwordHasher = BcryptPasswordHasher(cost = TEST_BCRYPT_COST),
+                ServerDependencies(
+                    isDatabaseHealthy = { true },
+                    userRepository = userRepository,
+                    projectRepository = projectRepository,
+                    passwordHasher = BcryptPasswordHasher(cost = TEST_BCRYPT_COST),
+                ),
             )
         }
     }

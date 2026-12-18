@@ -28,6 +28,17 @@ import ru.teamlink.server.common.configureStatusPages
 import ru.teamlink.server.config.AppConfig
 import ru.teamlink.server.config.JwtConfig
 import ru.teamlink.server.db.DatabaseFactory
+import ru.teamlink.server.discussions.CategoryRepository
+import ru.teamlink.server.discussions.CategoryService
+import ru.teamlink.server.discussions.CommentRepository
+import ru.teamlink.server.discussions.CommentService
+import ru.teamlink.server.discussions.DiscussionGuard
+import ru.teamlink.server.discussions.ExposedCategoryRepository
+import ru.teamlink.server.discussions.ExposedCommentRepository
+import ru.teamlink.server.discussions.ExposedTopicRepository
+import ru.teamlink.server.discussions.TopicRepository
+import ru.teamlink.server.discussions.TopicService
+import ru.teamlink.server.discussions.discussionRoutes
 import ru.teamlink.server.projects.ExposedProjectRepository
 import ru.teamlink.server.projects.ProjectRepository
 import ru.teamlink.server.projects.ProjectService
@@ -36,40 +47,49 @@ import ru.teamlink.shared.api.ApiPaths
 import ru.teamlink.shared.dto.HealthResponse
 import java.time.Clock
 
+data class DiscussionRepositories(
+    val categories: CategoryRepository = ExposedCategoryRepository(),
+    val topics: TopicRepository = ExposedTopicRepository(),
+    val comments: CommentRepository = ExposedCommentRepository(),
+)
+
+data class ServerDependencies(
+    val isDatabaseHealthy: () -> Boolean = { true },
+    val jwtConfig: JwtConfig = JwtConfig(),
+    val userRepository: UserRepository = ExposedUserRepository(),
+    val projectRepository: ProjectRepository = ExposedProjectRepository(),
+    val discussions: DiscussionRepositories = DiscussionRepositories(),
+    val passwordHasher: PasswordHasher = BcryptPasswordHasher(),
+    val clock: Clock = Clock.systemUTC(),
+)
+
 fun main() {
     val config = AppConfig.fromEnv()
     val databaseFactory = DatabaseFactory(config.database)
     databaseFactory.init()
 
     val userRepository = ExposedUserRepository()
-    val projectRepository = ExposedProjectRepository()
     val passwordHasher = BcryptPasswordHasher()
     if (config.seedDemoUsers) {
         DevUserSeeder(userRepository, passwordHasher).seedIfEmpty()
     }
 
+    val dependencies = ServerDependencies(
+        isDatabaseHealthy = databaseFactory::isHealthy,
+        jwtConfig = config.jwt,
+        userRepository = userRepository,
+        passwordHasher = passwordHasher,
+    )
+
     embeddedServer(Netty, port = config.port, host = "0.0.0.0") {
         monitor.subscribe(ApplicationStopped) {
             databaseFactory.close()
         }
-        teamLinkModule(
-            isDatabaseHealthy = databaseFactory::isHealthy,
-            jwtConfig = config.jwt,
-            userRepository = userRepository,
-            projectRepository = projectRepository,
-            passwordHasher = passwordHasher,
-        )
+        teamLinkModule(dependencies)
     }.start(wait = true)
 }
 
-fun Application.teamLinkModule(
-    isDatabaseHealthy: () -> Boolean = { true },
-    jwtConfig: JwtConfig = JwtConfig(),
-    userRepository: UserRepository = ExposedUserRepository(),
-    projectRepository: ProjectRepository = ExposedProjectRepository(),
-    passwordHasher: PasswordHasher = BcryptPasswordHasher(),
-    clock: Clock = Clock.systemUTC(),
-) {
+fun Application.teamLinkModule(dependencies: ServerDependencies = ServerDependencies()) {
     install(CallLogging)
     install(ContentNegotiation) {
         json(
@@ -81,17 +101,39 @@ fun Application.teamLinkModule(
     }
     configureStatusPages()
 
-    val jwtService = JwtService(jwtConfig, clock)
+    val jwtService = JwtService(dependencies.jwtConfig, dependencies.clock)
     val accessPolicy = AccessPolicy()
-    val authService = AuthService(userRepository, passwordHasher, jwtService, accessPolicy, clock)
-    val userService = UserService(userRepository, passwordHasher, accessPolicy)
-    val projectService = ProjectService(projectRepository, userRepository, accessPolicy)
+    val authService = AuthService(
+        userRepository = dependencies.userRepository,
+        passwordHasher = dependencies.passwordHasher,
+        jwtService = jwtService,
+        accessPolicy = accessPolicy,
+        clock = dependencies.clock,
+    )
+    val userService = UserService(dependencies.userRepository, dependencies.passwordHasher, accessPolicy)
+    val projectService = ProjectService(dependencies.projectRepository, dependencies.userRepository, accessPolicy)
+    val discussionGuard = DiscussionGuard(
+        projectRepository = dependencies.projectRepository,
+        topicRepository = dependencies.discussions.topics,
+        accessPolicy = accessPolicy,
+    )
+    val categoryService = CategoryService(dependencies.discussions.categories, discussionGuard)
+    val topicService = TopicService(
+        topicRepository = dependencies.discussions.topics,
+        categoryRepository = dependencies.discussions.categories,
+        guard = discussionGuard,
+    )
+    val commentService = CommentService(
+        commentRepository = dependencies.discussions.comments,
+        guard = discussionGuard,
+        clock = dependencies.clock,
+    )
 
-    configureAuthentication(jwtService, userRepository)
+    configureAuthentication(jwtService, dependencies.userRepository)
 
     routing {
         get(ApiPaths.HEALTH) {
-            val dbUp = isDatabaseHealthy()
+            val dbUp = dependencies.isDatabaseHealthy()
             val status = if (dbUp) HttpStatusCode.OK else HttpStatusCode.ServiceUnavailable
             val body = HealthResponse(
                 status = if (dbUp) "ok" else "degraded",
@@ -102,5 +144,6 @@ fun Application.teamLinkModule(
 
         authRoutes(authService, userService)
         projectRoutes(projectService)
+        discussionRoutes(categoryService, topicService, commentService)
     }
 }
