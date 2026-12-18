@@ -53,6 +53,7 @@ internal class TopicScreen(
     private val back: () -> Unit,
 ) : Screen(api) {
     private var discussion by mutableStateOf<CommentPanel?>(null)
+    private var materials by mutableStateOf<MaterialsScreen?>(null)
     private val topics = api.topics(session)
     private var rows by mutableStateOf(emptyList<Topic>())
     private var categories by mutableStateOf(emptyList<TopicCategory>())
@@ -66,6 +67,10 @@ internal class TopicScreen(
     override fun Content() {
         discussion?.let {
             it.content()
+            return
+        }
+        materials?.let {
+            it.Content()
             return
         }
         val scope = rememberCoroutineScope()
@@ -109,6 +114,7 @@ internal class TopicScreen(
                     Text("+ Новая тема")
                 }
             }
+            TextButton(onClick = ::showFiles, enabled = !busy && error == null) { Text("Материалы") }
             val labels = listOf(null to "Все", TopicStatus.OPEN to "Открытые", TopicStatus.CLOSED to "Закрытые")
             labels.forEach { (value, label) ->
                 FilterChip(status == value, { status = value }, { Text(label) })
@@ -135,9 +141,15 @@ internal class TopicScreen(
         }
     }
 
-    private fun discuss(row: Topic) {
+    private fun showFiles() {
+        materials = MaterialsScreen(api, topics.comments, rows, logout, { file ->
+            discuss(file.topic, file.comment.id)
+        }) { materials = null }
+    }
+
+    private fun discuss(row: Topic, focusId: Long? = null) {
         val label = categories.find { it.id == row.categoryId }?.name ?: "Без категории"
-        discussion = CommentPanel(topics.comments, session.user.id, row, project.isArchived, logout, label) {
+        discussion = CommentPanel(topics.comments, session.user.id, row, project.isArchived, logout, label, focusId) {
             discussion = null
         }
     }

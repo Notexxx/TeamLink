@@ -41,7 +41,7 @@ internal fun selectAttachments(
 }
 
 @Composable
-internal fun attachmentButton(
+fun attachmentButton(
     file: Attachment,
     busy: Boolean,
     api: FileApi,
