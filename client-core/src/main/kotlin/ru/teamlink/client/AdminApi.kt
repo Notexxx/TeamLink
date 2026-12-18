@@ -16,7 +16,10 @@ import io.ktor.http.isSuccess
 import io.ktor.serialization.ContentConvertException
 import kotlinx.serialization.SerializationException
 import ru.teamlink.shared.api.ApiPaths
+import ru.teamlink.shared.api.project
 import ru.teamlink.shared.dto.CreateUserRequest
+import ru.teamlink.shared.dto.ProjectDto
+import ru.teamlink.shared.dto.TransferProject
 import ru.teamlink.shared.dto.UpdateUserRequest
 import ru.teamlink.shared.dto.UserDto
 import ru.teamlink.shared.dto.error
@@ -25,6 +28,8 @@ import java.io.IOException
 import kotlin.time.Clock
 
 interface AdminApi {
+    suspend fun projects(): List<ProjectDto>
+    suspend fun transfer(id: Long, ownerId: Long)
     suspend fun users(): List<UserDto>
     suspend fun create(request: CreateUserRequest): UserDto
     suspend fun change(id: Long, change: UpdateUserRequest): UserDto
@@ -39,6 +44,27 @@ internal class KtorAdmin(
 ) : AdminApi {
     init {
         if (session.user.role != Role.ADMIN) throw AdminFailure("Требуются права администратора.")
+    }
+
+    override suspend fun projects(): List<ProjectDto> =
+        http.get(url + ApiPaths.ALL_PROJECTS) { bearerAuth(session.token) }.accountResult()
+
+    override suspend fun transfer(id: Long, ownerId: Long) {
+        val response = http.patch(url + ApiPaths.project(id)) {
+            bearerAuth(session.token)
+            contentType(ContentType.Application.Json)
+            setBody(TransferProject(ownerId))
+        }
+        if (response.status == HttpStatusCode.NoContent) return
+        if (!response.status.isSuccess()) throw transferFailure(response.status)
+        val saved = response.accountResult<ProjectDto>()
+        if (saved.id != id || saved.ownerId != ownerId) throw AdminFailure("Сервер не подтвердил передачу.")
+    }
+
+    private fun transferFailure(status: HttpStatusCode) = when (status) {
+        HttpStatusCode.Conflict -> AdminFailure("Проверьте владельца и уникальность названия проекта.")
+        HttpStatusCode.Forbidden -> AdminFailure("Нет прав на передачу проекта.")
+        else -> failure(status)
     }
 
     override suspend fun users(): List<UserDto> =

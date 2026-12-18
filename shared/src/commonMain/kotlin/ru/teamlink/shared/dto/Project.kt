@@ -27,6 +27,9 @@ data class ProjectMemberDto(
 data class CreateProjectRequest(val name: String, val description: String)
 
 @Serializable
+data class TransferProject(val ownerId: Long)
+
+@Serializable
 data class UpdateProjectRequest(
     val name: String? = null,
     val description: String? = null,

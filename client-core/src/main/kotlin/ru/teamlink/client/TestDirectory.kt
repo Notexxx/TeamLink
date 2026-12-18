@@ -7,6 +7,7 @@ import ru.teamlink.shared.dto.LoginRequest
 import ru.teamlink.shared.dto.LoginResponse
 import ru.teamlink.shared.dto.PasswordChange
 import ru.teamlink.shared.dto.ProfileChange
+import ru.teamlink.shared.dto.ProjectDto
 import ru.teamlink.shared.dto.UpdateUserRequest
 import ru.teamlink.shared.dto.UserDto
 import ru.teamlink.shared.dto.error
@@ -95,11 +96,23 @@ internal class TestDirectory(initial: Map<String, CurrentUser>) {
         }
     }
 
-    fun admin(session: ClientSession, projects: ProjectApi): AdminApi = object : AdminApi {
+    fun admin(session: ClientSession, projects: TestProjects): AdminApi = object : AdminApi {
         private fun verify() {
             if (!canWork(session) || session.user.role != Role.ADMIN) {
                 throw AdminFailure("Требуются права администратора.", expired = true)
             }
+        }
+
+        override suspend fun projects(): List<ProjectDto> {
+            verify()
+            return projects.list()
+        }
+
+        override suspend fun transfer(id: Long, ownerId: Long) {
+            verify()
+            val user = users[ownerId]
+            if (user?.role != Role.MANAGER || !user.isActive) throw AdminFailure("Выберите активного менеджера.")
+            projects.transfer(id, ownerId)
         }
 
         override suspend fun users(): List<UserDto> {
