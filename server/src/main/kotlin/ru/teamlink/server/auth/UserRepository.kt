@@ -17,6 +17,7 @@ data class NewUserData(
     val fullName: String,
     val passwordHash: String,
     val role: Role,
+    val mustChangePassword: Boolean = false,
 )
 
 data class UpdateUserData(
@@ -25,6 +26,9 @@ data class UpdateUserData(
     val isActive: Boolean? = null,
     val passwordHash: String? = null,
     val emailNotify: Boolean? = null,
+    val position: String? = null,
+    val mustChangePassword: Boolean? = null,
+    val incrementTokenVersion: Boolean = false,
 )
 
 interface UserRepository {
@@ -75,6 +79,7 @@ class ExposedUserRepository : UserRepository {
             it[fullName] = data.fullName
             it[passwordHash] = data.passwordHash
             it[role] = data.role
+            it[mustChangePassword] = data.mustChangePassword
         }.value
 
         Users.selectAll()
@@ -84,36 +89,42 @@ class ExposedUserRepository : UserRepository {
     }
 
     override fun update(id: Long, data: UpdateUserData): UserRecord? = transaction {
-        val hasChanges = listOf(
+        val existing = Users.selectAll()
+            .where { Users.id eq id }
+            .singleOrNull()
+            ?: return@transaction null
+
+        val hasFieldChanges = listOf(
             data.fullName,
             data.role,
             data.isActive,
             data.passwordHash,
             data.emailNotify,
+            data.position,
+            data.mustChangePassword,
         ).any { it != null }
 
-        if (!hasChanges) {
-            return@transaction Users.selectAll()
-                .where { Users.id eq id }
-                .singleOrNull()
-                ?.toUserRecord()
+        if (!hasFieldChanges && !data.incrementTokenVersion) {
+            return@transaction existing.toUserRecord()
         }
 
-        val updated = Users.update({ Users.id eq id }) { statement ->
+        val nextVersion = existing[Users.tokenVersion] + if (data.incrementTokenVersion) 1 else 0
+        Users.update({ Users.id eq id }) { statement ->
             data.fullName?.let { statement[fullName] = it }
             data.role?.let { statement[role] = it }
             data.isActive?.let { statement[isActive] = it }
             data.passwordHash?.let { statement[passwordHash] = it }
             data.emailNotify?.let { statement[emailNotify] = it }
+            data.position?.let { statement[position] = it }
+            data.mustChangePassword?.let { statement[mustChangePassword] = it }
+            if (data.incrementTokenVersion) {
+                statement[tokenVersion] = nextVersion
+            }
         }
-        if (updated == 0) {
-            null
-        } else {
-            Users.selectAll()
-                .where { Users.id eq id }
-                .singleOrNull()
-                ?.toUserRecord()
-        }
+        Users.selectAll()
+            .where { Users.id eq id }
+            .singleOrNull()
+            ?.toUserRecord()
     }
 
     override fun updateLoginFailure(id: Long, failedLogins: Int, lockedUntil: OffsetDateTime?) {
@@ -144,5 +155,8 @@ class ExposedUserRepository : UserRepository {
         emailNotify = this[Users.emailNotify],
         failedLogins = this[Users.failedLogins],
         lockedUntil = this[Users.lockedUntil],
+        position = this[Users.position],
+        mustChangePassword = this[Users.mustChangePassword],
+        tokenVersion = this[Users.tokenVersion],
     )
 }

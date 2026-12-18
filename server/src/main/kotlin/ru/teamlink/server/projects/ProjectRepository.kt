@@ -26,6 +26,7 @@ interface ProjectRepository {
     fun findAll(): List<ProjectRecord>
     fun findByUser(userId: Long): List<ProjectRecord>
     fun existsByOwnerAndNameIgnoreCase(ownerId: Long, name: String, excludeProjectId: Long? = null): Boolean
+    fun existsOwnedBy(ownerId: Long): Boolean
     fun create(data: NewProjectData): ProjectRecord
     fun update(id: Long, data: UpdateProjectData): ProjectRecord?
     fun isActiveMember(projectId: Long, userId: Long): Boolean
@@ -85,6 +86,13 @@ class ExposedProjectRepository : ProjectRepository {
             }
     }
 
+    override fun existsOwnedBy(ownerId: Long): Boolean = transaction {
+        Projects.select(Projects.id)
+            .where { Projects.ownerId eq ownerId }
+            .empty()
+            .not()
+    }
+
     override fun create(data: NewProjectData): ProjectRecord = transaction {
         val projectId = Projects.insertAndGetId {
             it[name] = data.name
@@ -106,7 +114,7 @@ class ExposedProjectRepository : ProjectRepository {
     }
 
     override fun update(id: Long, data: UpdateProjectData): ProjectRecord? = transaction {
-        val hasChanges = listOf(data.name, data.description, data.isArchived).any { it != null }
+        val hasChanges = listOf(data.name, data.description, data.isArchived, data.ownerId).any { it != null }
         if (!hasChanges) {
             val existing = Projects.selectAll()
                 .where { Projects.id eq id }
@@ -119,10 +127,12 @@ class ExposedProjectRepository : ProjectRepository {
             data.name?.let { statement[name] = it }
             data.description?.let { statement[description] = it }
             data.isArchived?.let { statement[isArchived] = it }
+            data.ownerId?.let { statement[ownerId] = it }
         }
         if (updatedCount == 0) {
             null
         } else {
+            data.ownerId?.let { ensureActiveMembership(id, it) }
             val row = Projects.selectAll()
                 .where { Projects.id eq id }
                 .singleOrNull()
@@ -151,25 +161,7 @@ class ExposedProjectRepository : ProjectRepository {
     }
 
     override fun addMember(projectId: Long, userId: Long): ProjectMemberRecord = transaction {
-        val existing = ProjectMembers.selectAll()
-            .where { (ProjectMembers.projectId eq projectId) and (ProjectMembers.userId eq userId) }
-            .singleOrNull()
-
-        if (existing == null) {
-            ProjectMembers.insert {
-                it[ProjectMembers.projectId] = projectId
-                it[ProjectMembers.userId] = userId
-                it[isActive] = true
-            }
-        } else if (!existing[ProjectMembers.isActive]) {
-            ProjectMembers.update({
-                (ProjectMembers.projectId eq projectId) and (ProjectMembers.userId eq userId)
-            }) {
-                it[isActive] = true
-                it[joinedAt] = OffsetDateTime.now(ZoneOffset.UTC)
-            }
-        }
-
+        ensureActiveMembership(projectId, userId)
         (ProjectMembers innerJoin Users)
             .selectAll()
             .where { (ProjectMembers.projectId eq projectId) and (ProjectMembers.userId eq userId) }
@@ -186,6 +178,27 @@ class ExposedProjectRepository : ProjectRepository {
             it[isActive] = false
         }
         updatedCount > 0
+    }
+}
+
+private fun ensureActiveMembership(projectId: Long, userId: Long) {
+    val existing = ProjectMembers.selectAll()
+        .where { (ProjectMembers.projectId eq projectId) and (ProjectMembers.userId eq userId) }
+        .singleOrNull()
+
+    if (existing == null) {
+        ProjectMembers.insert {
+            it[ProjectMembers.projectId] = projectId
+            it[ProjectMembers.userId] = userId
+            it[isActive] = true
+        }
+    } else if (!existing[ProjectMembers.isActive]) {
+        ProjectMembers.update({
+            (ProjectMembers.projectId eq projectId) and (ProjectMembers.userId eq userId)
+        }) {
+            it[isActive] = true
+            it[joinedAt] = OffsetDateTime.now(ZoneOffset.UTC)
+        }
     }
 }
 

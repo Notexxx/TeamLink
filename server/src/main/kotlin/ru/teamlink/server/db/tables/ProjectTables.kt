@@ -16,6 +16,9 @@ object Users : LongIdTable("users") {
     val role = enumerationByName<Role>("role", 20)
     val isActive = bool("is_active").default(true)
     val emailNotify = bool("email_notify").default(true)
+    val position = varchar("position", 255).default("")
+    val mustChangePassword = bool("must_change_password").default(false)
+    val tokenVersion = integer("token_version").default(0)
     val failedLogins = integer("failed_logins").default(0)
     val lockedUntil = timestampWithTimeZone("locked_until").nullable()
     val createdAt = timestampWithTimeZone("created_at").clientDefault { OffsetDateTime.now(ZoneOffset.UTC) }
@@ -60,4 +63,13 @@ object Comments : LongIdTable("comments") {
     val body = text("body")
     val createdAt = timestampWithTimeZone("created_at").clientDefault { OffsetDateTime.now(ZoneOffset.UTC) }
     val editedAt = timestampWithTimeZone("edited_at").nullable()
+}
+
+object TopicCommentReads : Table("topic_comment_reads") {
+    val topicId = reference("topic_id", Topics, onDelete = ReferenceOption.CASCADE)
+    val userId = reference("user_id", Users, onDelete = ReferenceOption.CASCADE)
+    val lastCommentId = long("last_comment_id").default(0L)
+    val updatedAt = timestampWithTimeZone("updated_at").clientDefault { OffsetDateTime.now(ZoneOffset.UTC) }
+
+    override val primaryKey = PrimaryKey(topicId, userId)
 }

@@ -11,6 +11,7 @@ import ru.teamlink.shared.dto.Comment
 import ru.teamlink.shared.dto.Destination
 import ru.teamlink.shared.dto.EditComment
 import ru.teamlink.shared.dto.FILE_LIMIT
+import ru.teamlink.shared.dto.ReadComments
 import ru.teamlink.shared.dto.ResultKind
 import ru.teamlink.shared.model.NotificationType
 import java.time.Clock
@@ -30,6 +31,16 @@ class CommentService(
         val topic = guard.requireTopic(topicId)
         guard.requireMemberAccess(actor, topic.projectId)
         return commentRepository.findByTopic(topicId).map { it.toDto() }
+    }
+
+    fun markRead(actor: AuthenticatedUser, topicId: Long, request: ReadComments) {
+        if (request.through <= 0L) {
+            throw BadRequestException("Поле through должно быть положительным числом.")
+        }
+        val topic = guard.requireTopic(topicId)
+        guard.requireMemberAccess(actor, topic.projectId)
+        val now = OffsetDateTime.now(clock).withOffsetSameInstant(ZoneOffset.UTC)
+        commentRepository.markRead(topicId, actor.id, request.through, now)
     }
 
     suspend fun addComment(actor: AuthenticatedUser, topicId: Long, request: AddComment): Comment {

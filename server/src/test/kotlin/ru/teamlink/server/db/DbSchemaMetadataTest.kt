@@ -13,6 +13,7 @@ import ru.teamlink.server.db.tables.Letters
 import ru.teamlink.server.db.tables.Notifications
 import ru.teamlink.server.db.tables.ProjectMembers
 import ru.teamlink.server.db.tables.Projects
+import ru.teamlink.server.db.tables.TopicCommentReads
 import ru.teamlink.server.db.tables.Topics
 import ru.teamlink.server.db.tables.Users
 
@@ -26,6 +27,7 @@ class DbSchemaMetadataTest {
             Categories,
             Topics,
             Comments,
+            TopicCommentReads,
             Letters,
             LetterRecipients,
             Attachments,
@@ -41,6 +43,7 @@ class DbSchemaMetadataTest {
             "categories",
             "topics",
             "comments",
+            "topic_comment_reads",
             "letters",
             "letter_recipients",
             "attachments",
@@ -91,6 +94,24 @@ class DbSchemaMetadataTest {
             "ADD CONSTRAINT chk_attachments_parent",
             "NOT (comment_id IS NOT NULL AND letter_id IS NOT NULL)",
             "idx_attachments_uploader_pending",
+        ).forEach { expectedFragment ->
+            assertTrue(sql.contains(expectedFragment), "Missing expected SQL fragment: $expectedFragment")
+        }
+    }
+
+    @Test
+    fun `v4 migration adds profile fields, token version, and topic_comment_reads table`() {
+        val stream = javaClass.classLoader.getResourceAsStream("db/migration/V4__profile_and_comment_reads.sql")
+        assertNotNull(stream, "V4__profile_and_comment_reads.sql must exist on classpath")
+
+        val sql = stream!!.bufferedReader().use { it.readText() }
+
+        listOf(
+            "ADD COLUMN position",
+            "ADD COLUMN must_change_password",
+            "ADD COLUMN token_version",
+            "CREATE TABLE topic_comment_reads",
+            "idx_topic_comment_reads_user",
         ).forEach { expectedFragment ->
             assertTrue(sql.contains(expectedFragment), "Missing expected SQL fragment: $expectedFragment")
         }

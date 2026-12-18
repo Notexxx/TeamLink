@@ -30,6 +30,9 @@ class InMemoryUserRepository : UserRepository {
             emailNotify = true,
             failedLogins = 0,
             lockedUntil = null,
+            position = "",
+            mustChangePassword = data.mustChangePassword,
+            tokenVersion = 0,
         )
         storage[id] = record
         return record
@@ -43,6 +46,9 @@ class InMemoryUserRepository : UserRepository {
             isActive = data.isActive ?: current.isActive,
             passwordHash = data.passwordHash ?: current.passwordHash,
             emailNotify = data.emailNotify ?: current.emailNotify,
+            position = data.position ?: current.position,
+            mustChangePassword = data.mustChangePassword ?: current.mustChangePassword,
+            tokenVersion = current.tokenVersion + if (data.incrementTokenVersion) 1 else 0,
         )
         storage[id] = updated
         return updated

@@ -137,6 +137,7 @@ class InMemoryCommentRepository(
     private val attachmentSequence = AtomicLong(0L)
     private val comments = LinkedHashMap<Long, StoredComment>()
     private val attachments = LinkedHashMap<Long, AttachmentRecord>()
+    private val readMarks = LinkedHashMap<Pair<Long, Long>, Long>()
 
     fun seedPendingAttachment(
         uploaderId: Long,
@@ -226,6 +227,27 @@ class InMemoryCommentRepository(
         val updated = current.copy(body = data.body, editedAt = data.editedAt)
         comments[id] = updated
         return updated.toRecord()
+    }
+
+    override fun markRead(topicId: Long, userId: Long, throughCommentId: Long, readAt: OffsetDateTime) {
+        val key = topicId to userId
+        val existing = readMarks[key] ?: 0L
+        readMarks[key] = maxOf(existing, throughCommentId)
+    }
+
+    override fun countUnreadByProject(userId: Long, projectIds: List<Long>): Map<Long, Int> {
+        val idSet = projectIds.toSet()
+        if (idSet.isEmpty()) return emptyMap()
+        val counts = LinkedHashMap<Long, Int>()
+        comments.values.forEach { comment ->
+            val projectId = projectForTopic(comment.topicId) ?: return@forEach
+            if (projectId !in idSet || comment.authorId == userId) return@forEach
+            val lastRead = readMarks[comment.topicId to userId] ?: 0L
+            if (comment.id > lastRead) {
+                counts[projectId] = (counts[projectId] ?: 0) + 1
+            }
+        }
+        return counts
     }
 
     private fun StoredComment.toRecord(): CommentRecord {

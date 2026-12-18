@@ -17,12 +17,16 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import ru.teamlink.server.DiscussionRepositories
 import ru.teamlink.server.MessagingDependencies
 import ru.teamlink.server.ServerDependencies
 import ru.teamlink.server.auth.BcryptPasswordHasher
 import ru.teamlink.server.auth.DevUserSeeder
 import ru.teamlink.server.auth.InMemoryUserRepository
 import ru.teamlink.server.auth.UpdateUserData
+import ru.teamlink.server.discussions.InMemoryCategoryRepository
+import ru.teamlink.server.discussions.InMemoryCommentRepository
+import ru.teamlink.server.discussions.InMemoryTopicRepository
 import ru.teamlink.server.messaging.InMemoryMessageRepository
 import ru.teamlink.server.notifications.InMemoryNotificationRepository
 import ru.teamlink.server.teamLinkModule
@@ -198,6 +202,11 @@ class ProjectRouteTest {
                     isDatabaseHealthy = { true },
                     userRepository = userRepository,
                     projectRepository = projectRepository,
+                    discussions = DiscussionRepositories(
+                        categories = InMemoryCategoryRepository(),
+                        topics = InMemoryTopicRepository(userRepository),
+                        comments = InMemoryCommentRepository(userRepository),
+                    ),
                     messaging = MessagingDependencies(repository = InMemoryMessageRepository()),
                     notificationRepository = InMemoryNotificationRepository(),
                     passwordHasher = BcryptPasswordHasher(cost = TEST_BCRYPT_COST),

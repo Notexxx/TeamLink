@@ -15,7 +15,7 @@ data class ProjectRecord(
     val memberCount: Int,
     val openTopicCount: Int,
 ) {
-    fun toProjectDto(): ProjectDto = ProjectDto(
+    fun toProjectDto(unreadCommentCount: Int? = null): ProjectDto = ProjectDto(
         id = id,
         ownerId = ownerId,
         name = name,
@@ -23,6 +23,7 @@ data class ProjectRecord(
         isArchived = isArchived,
         memberCount = memberCount,
         openTopicCount = openTopicCount,
+        unreadCommentCount = unreadCommentCount,
     )
 }
 
@@ -52,4 +53,5 @@ data class UpdateProjectData(
     val name: String? = null,
     val description: String? = null,
     val isArchived: Boolean? = null,
+    val ownerId: Long? = null,
 )

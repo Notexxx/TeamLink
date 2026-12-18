@@ -226,6 +226,7 @@ private fun createServices(dependencies: ServerDependencies, jwtService: JwtServ
             jwtService = jwtService,
             accessPolicy = accessPolicy,
             clock = dependencies.clock,
+            onSessionRevoked = realtimeHub::disconnectUser,
         ),
         users = UserService(
             userRepository = dependencies.userRepository,
@@ -234,12 +235,14 @@ private fun createServices(dependencies: ServerDependencies, jwtService: JwtServ
             onlineUserIds = realtimeHub::onlineUserIds,
             unreadCountsBySender = dependencies.messaging.repository::countUnreadBySender,
             onUserDeactivated = realtimeHub::disconnectUser,
+            hasOwnedProjects = dependencies.projectRepository::existsOwnedBy,
         ),
         projects = ProjectService(
             projectRepository = dependencies.projectRepository,
             userRepository = dependencies.userRepository,
             accessPolicy = accessPolicy,
             notificationDispatcher = notifications,
+            unreadCommentCounts = dependencies.discussions.comments::countUnreadByProject,
         ),
         categories = discussions.categories,
         topics = discussions.topics,

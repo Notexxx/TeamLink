@@ -16,6 +16,7 @@ import ru.teamlink.shared.api.ApiPaths
 import ru.teamlink.shared.dto.AddComment
 import ru.teamlink.shared.dto.CategoryChange
 import ru.teamlink.shared.dto.EditComment
+import ru.teamlink.shared.dto.ReadComments
 import ru.teamlink.shared.dto.TopicChange
 import ru.teamlink.shared.dto.TopicDraft
 import ru.teamlink.shared.model.TopicStatus
@@ -94,6 +95,14 @@ private fun Route.commentRoutes(commentService: CommentService) {
         val request = call.receive<AddComment>()
         val created = commentService.addComment(actor, topicId, request)
         call.respond(HttpStatusCode.Created, created)
+    }
+
+    patch("${ApiPaths.API_V1}/topics/{id}/comments/read") {
+        val actor = call.requireAuthenticatedUser()
+        val topicId = call.requirePathId("id", "Некорректный идентификатор темы.")
+        val request = call.receive<ReadComments>()
+        commentService.markRead(actor, topicId, request)
+        call.respond(HttpStatusCode.NoContent)
     }
 
     patch("${ApiPaths.API_V1}/comments/{id}") {
