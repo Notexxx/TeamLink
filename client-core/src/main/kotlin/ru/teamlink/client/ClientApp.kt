@@ -22,7 +22,8 @@ abstract class ClientApp(private val title: String, private val primary: Color) 
         val testMode = System.getenv("TEAMLINK_AUTH_MOCK") == "true"
         val api = if (testMode) TestApiClient() else KtorApiClient()
         api.use {
-            val auth = AuthStore(api, requiredRoles())
+            val address = if (testMode) null else ServerAddress.forUser()
+            val auth = AuthStore(api, requiredRoles(), address)
             application {
                 Window(
                     onCloseRequest = ::exitApplication,
