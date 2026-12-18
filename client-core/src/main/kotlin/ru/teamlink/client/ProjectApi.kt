@@ -4,6 +4,7 @@ import io.ktor.client.HttpClient
 import io.ktor.client.call.NoTransformationFoundException
 import io.ktor.client.call.body
 import io.ktor.client.request.bearerAuth
+import io.ktor.client.request.delete
 import io.ktor.client.request.get
 import io.ktor.client.request.patch
 import io.ktor.client.request.post
@@ -16,6 +17,7 @@ import io.ktor.http.isSuccess
 import io.ktor.serialization.ContentConvertException
 import kotlinx.serialization.SerializationException
 import ru.teamlink.shared.api.ApiPaths
+import ru.teamlink.shared.dto.Contact
 import ru.teamlink.shared.dto.CreateProjectRequest
 import ru.teamlink.shared.dto.DUPLICATE_PROJECT
 import ru.teamlink.shared.dto.ProjectDto
@@ -24,6 +26,8 @@ import ru.teamlink.shared.dto.UpdateProjectRequest
 import java.io.IOException
 
 interface ProjectApi {
+    suspend fun directory(): List<Contact>
+    suspend fun setMember(projectId: Long, userId: Long, add: Boolean)
     suspend fun list(): List<ProjectDto>
     suspend fun members(projectId: Long): List<ProjectMemberDto>
     suspend fun create(request: CreateProjectRequest): ProjectDto
@@ -38,6 +42,19 @@ internal class KtorProjects(
     private val token: String,
 ) : ProjectApi {
     private val url = origin + ApiPaths.PROJECTS
+
+    override suspend fun directory(): List<Contact> =
+        http.get(origin + ApiPaths.CONTACTS) { bearerAuth(token) }.result()
+
+    override suspend fun setMember(projectId: Long, userId: Long, add: Boolean) {
+        val target = origin + ApiPaths.member(projectId, userId)
+        val response = if (add) {
+            http.post(target) { bearerAuth(token) }
+        } else {
+            http.delete(target) { bearerAuth(token) }
+        }
+        if (!response.status.isSuccess()) response.result<Unit>("Состав изменился. Обновите список.")
+    }
 
     override suspend fun list(): List<ProjectDto> = http.get(url) { bearerAuth(token) }.result()
 

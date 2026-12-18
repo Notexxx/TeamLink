@@ -8,21 +8,16 @@ import ru.teamlink.shared.dto.Message
 import ru.teamlink.shared.dto.OutgoingMessage
 import kotlin.time.Clock
 
-internal class TestMessages {
+internal class TestMessages(private val people: () -> List<Contact>) {
     private val saved = mutableMapOf<Pair<Long, String>, Message>()
     private val version = MutableStateFlow(0)
-    private val people = listOf(
-        Contact(1, "Менеджер", "manager@teamlink.test", true),
-        Contact(2, "Исполнитель", "executor@teamlink.test", true),
-        Contact(3, "Администратор", "admin@teamlink.test"),
-    )
 
     fun dialog(user: CurrentUser, valid: () -> Boolean): ChatApi = object : ChatApi {
         override val events = version.map { LiveEvent.Refresh }
 
         override suspend fun contacts(): List<Contact> {
             if (!valid()) throw ChatFailure("Войдите заново.", expired = true)
-            return people.filter { it.id != user.id }
+            return people().filter { it.id != user.id }
         }
 
         override suspend fun history(peer: Long, before: Long?): List<Message> {

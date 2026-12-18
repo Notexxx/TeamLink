@@ -41,6 +41,8 @@ interface ApiClient : AutoCloseable {
 internal class LoginFailure(val reason: String) : IOException(reason)
 
 internal class KtorApiClient : DesktopApi {
+    override fun mail(session: ClientSession): MailApi = KtorMail(http, origin(session.server), session.token)
+
     override fun chat(session: ClientSession): ChatApi = KtorChat(http, origin(session.server), session.token)
 
     private val http = HttpClient(CIO) {

@@ -7,6 +7,11 @@ object ApiPaths {
     const val HEALTH = "$API_V1/health"
     const val CONTACTS = "$API_V1/contacts"
     const val MESSAGES = "$API_V1/messages"
+    const val MAIL = "$API_V1/mail"
+
+    fun folder(sent: Boolean) = if (sent) "$MAIL/sent" else "$MAIL/inbox"
+    fun letter(id: Long) = "$MAIL/$id"
+
     const val WS = "/ws"
     const val LOGIN = "$API_V1/auth/login"
 
@@ -20,4 +25,5 @@ object ApiPaths {
     fun user(id: Long) = "$USERS/$id"
 
     fun projectMembers(projectId: Long): String = PROJECT_MEMBERS.replace("{id}", projectId.toString())
+    fun member(projectId: Long, userId: Long) = "${projectMembers(projectId)}/$userId"
 }
