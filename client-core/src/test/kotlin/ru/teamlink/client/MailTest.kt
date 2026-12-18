@@ -57,6 +57,10 @@ class MailTest {
             KtorApiClient().use { api ->
                 val user = CurrentUser(1, "Менеджер", Role.MANAGER)
                 val mail = api.mail(ClientSession(user, "http://127.0.0.1:${server.address.port}", "jwt"))
+                assertThrows(ProjectFailure::class.java) {
+                    runBlocking { mail.post(draft.copy(body = "я".repeat(50_001))) }
+                }
+                assertTrue(requests.isEmpty())
                 assertEquals(sent, mail.post(draft))
                 assertTrue(mail.mail(false).isEmpty())
                 assertEquals(listOf(sent), mail.mail(true))
@@ -69,6 +73,25 @@ class MailTest {
         } finally {
             server.stop(0)
         }
+    }
+
+    @Test
+    fun `oversized mail keeps attachments and can be sent after trimming to the limit`() = runBlocking {
+        val box = Mailbox()
+        val limit = "я".repeat(50_000)
+        val invalid = draft.copy(body = " $limit! ")
+        box.compose(invalid)
+        val editor = checkNotNull(box.editor)
+        val failure = assertThrows(ProjectFailure::class.java) { runBlocking { box.send(sender, editor, 1) } }
+        assertEquals(invalid.lengthError, failure.reason)
+        assertTrue(failure.reason.contains("50000"))
+        assertEquals(invalid, box.drafts.single().draft)
+        editor.draft = invalid.copy(body = " $limit\n")
+        box.send(sender, editor, 1)
+        val sent = first.mail(false).single()
+        assertEquals(limit, sent.body)
+        assertEquals(file.name, sent.files.single().name)
+        assertTrue(box.drafts.isEmpty())
     }
 
     @Test
