@@ -30,6 +30,7 @@ import java.net.URI
 interface ApiClient : AutoCloseable {
     suspend fun probe(server: String): ConnectionStatus
     fun projects(session: ClientSession): ProjectApi
+    fun topics(session: ClientSession): TopicApi
     suspend fun login(server: String, request: LoginRequest): LoginResponse
     suspend fun currentUser(server: String, token: String): CurrentUser
     suspend fun myProjects(session: ClientSession): List<ProjectDto> = projects(session).list()
@@ -80,6 +81,9 @@ internal class KtorApiClient : ApiClient {
             contentType(ContentType.Application.Json)
             setBody(request)
         }.checkedBody()
+
+    override fun topics(session: ClientSession): TopicApi =
+        KtorTopics(http, origin(session.server), session.token)
 
     override suspend fun currentUser(server: String, token: String): CurrentUser =
         http.get(origin(server) + ApiPaths.ME) { bearerAuth(token) }.checkedBody()
