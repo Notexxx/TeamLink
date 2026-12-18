@@ -7,6 +7,7 @@ import kotlinx.serialization.json.Json
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertThrows
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import ru.teamlink.shared.dto.AddComment
 import ru.teamlink.shared.dto.Attachment
@@ -19,6 +20,36 @@ import java.net.InetSocketAddress
 import kotlin.time.Instant
 
 class CommentApiTest {
+    @Test
+    fun `a missing read endpoint is optional but expired sessions must be handled`() {
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/api/v1/topics/3/comments/read") { exchange ->
+            val auth = exchange.requestHeaders.getFirst("Authorization")
+            val status = when (auth) {
+                "Bearer old-server" -> HttpStatusCode.NotFound
+                "Bearer expired" -> HttpStatusCode.Unauthorized
+                else -> HttpStatusCode.Forbidden
+            }
+            exchange.sendResponseHeaders(status.value, -1L)
+            exchange.close()
+        }
+        server.start()
+        try {
+            KtorApiClient().use { client ->
+                val origin = "http://127.0.0.1:${server.address.port}"
+                val user = CurrentUser(2, "Исполнитель", Role.EXECUTOR)
+                fun mark(token: String) = runBlocking {
+                    client.topics(ClientSession(user, origin, token)).comments.markRead(3, 8)
+                }
+                mark("old-server")
+                assertTrue(assertThrows(ProjectFailure::class.java) { mark("expired") }.expired)
+                assertFalse(assertThrows(ProjectFailure::class.java) { mark("denied") }.expired)
+            }
+        } finally {
+            server.stop(0)
+        }
+    }
+
     @Test
     fun `discussion uses bearer and editing changes only the body`() {
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
@@ -33,6 +64,7 @@ class CommentApiTest {
             "POST /api/v1/topics/3/comments" to Json.encodeToString(row),
             "PATCH /api/v1/comments/8" to Json.encodeToString(edited),
             "GET /api/v1/topics/3/comments" to Json.encodeToString(listOf(edited)),
+            "PATCH /api/v1/topics/3/comments/read" to "{}",
         )
         server.createContext("/") { exchange ->
             val key = "${exchange.requestMethod} ${exchange.requestURI}"
@@ -55,8 +87,10 @@ class CommentApiTest {
                     assertEquals(row, api.add(3, "  План ", files))
                     assertEquals(edited, api.edit(row.id, " Новый план "))
                     assertEquals(listOf(edited), api.list(3))
+                    api.markRead(3, edited.id)
                 }
                 assertEquals(replies.keys.toList(), requests.keys.toList())
+                assertEquals("""{"through":8}""", requests.getValue("PATCH /api/v1/topics/3/comments/read"))
                 val post = requests.getValue("POST /api/v1/topics/3/comments")
                 assertEquals(AddComment(row.body, listOf(file.id)), Json.decodeFromString<AddComment>(post))
                 val patch = requests.getValue("PATCH /api/v1/comments/8")

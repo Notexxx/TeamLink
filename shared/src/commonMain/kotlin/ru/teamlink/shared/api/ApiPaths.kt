@@ -8,6 +8,7 @@ object ApiPaths {
     const val HEALTH = "$API_V1/health"
     const val CONTACTS = "$API_V1/contacts"
     const val MESSAGES = "$API_V1/messages"
+    const val MESSAGE_READ = "$MESSAGES/read"
     const val SEARCH = "$API_V1/search"
     const val NOTICES = "$API_V1/notifications"
     const val MAIL = "$API_V1/mail"
@@ -36,3 +37,5 @@ object ApiPaths {
 }
 
 fun ApiPaths.project(id: Long) = "$PROJECTS/$id"
+
+fun ApiPaths.readComments(topicId: Long) = "${comments(topicId)}/read"

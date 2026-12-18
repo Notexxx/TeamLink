@@ -81,7 +81,7 @@ internal class SharedLayout(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Panel.entries.forEach { tab ->
-                    val count = if (tab == Panel.NOTICES) notices.notices.count { !it.read } else 0
+                    val count = tab.unread(contacts, notices, mail)
                     FilterChip(
                         page == tab,
                         {
@@ -110,12 +110,14 @@ internal class SharedLayout(
     private fun observe(notices: NoticeState, mail: MailState) {
         LaunchedEffect(session) {
             notices.reload()
+            request { refreshContacts() }
+            mail.refreshInbox()
             chat.events.collect { event ->
                 retry = (event as? LiveEvent.Retry)?.seconds
                 if (event == LiveEvent.Refresh) {
                     notices.reload()
-                    if (page == Panel.CHAT) reload()
-                    if (page == Panel.MAIL && !mail.busy) mail.reload()
+                    if (page == Panel.CHAT) reload() else request { refreshContacts() }
+                    if (page == Panel.MAIL) mail.reload() else mail.refreshInbox()
                 }
             }
         }
@@ -201,6 +203,7 @@ internal class SharedLayout(
                     Column(Modifier.padding(12.dp)) {
                         Text(contact.fullName, style = MaterialTheme.typography.titleSmall)
                         Text(contact.email, style = MaterialTheme.typography.bodySmall)
+                        if (contact.unread > 0) Text("Непрочитанных · ${contact.unread}")
                         Text(if (contact.online) "В сети" else "Не в сети", color = MaterialTheme.colorScheme.primary)
                     }
                 }
@@ -213,6 +216,13 @@ internal class SharedLayout(
         val list = rememberLazyListState()
         val scope = rememberCoroutineScope()
         val rows = dialog.messages
+        val visible = list.layoutInfo.visibleItemsInfo.lastOrNull()?.key as? Long
+        val minimized = localMinimizedWindow.current != null
+        LaunchedEffect(dialog, visible, minimized, dialog.refreshCount) {
+            if (!minimized && visible != null) {
+                request { if (dialog.markRead(visible)) refreshContacts() }
+            }
+        }
         LaunchedEffect(rows.lastOrNull()?.id) {
             if (rows.isNotEmpty()) {
                 val index = rows.indexOfFirst { it.id == focus }
@@ -260,8 +270,12 @@ internal class SharedLayout(
         }
     }
 
-    private suspend fun reload() = request {
+    private suspend fun refreshContacts() {
         contacts = chat.contacts().filterNot { it.id == session.user.id }
+    }
+
+    private suspend fun reload() = request {
+        refreshContacts()
         if (contacts.none { it.id == peer }) {
             peer = null
             history = null
@@ -308,6 +322,13 @@ private enum class Panel(val label: String) {
     MAIL("Почта"),
     NOTICES("Уведомления"),
     PROFILE("Профиль"),
+}
+
+private fun Panel.unread(contacts: List<Contact>, notices: NoticeState, mail: MailState) = when (this) {
+    Panel.CHAT -> contacts.sumOf { it.unread }
+    Panel.MAIL -> mail.inbox.count { !it.read }
+    Panel.NOTICES -> notices.notices.count { !it.read }
+    else -> 0
 }
 
 private const val MESSAGE_LINES = 5

@@ -67,5 +67,8 @@ class MaterialBrowserTest {
         override suspend fun add(topicId: Long, body: String, files: List<PendingFile>): Comment = error("Запись")
 
         override suspend fun edit(id: Long, body: String): Comment = error("Правка")
+
+        override suspend fun markRead(topicId: Long, through: Long) =
+            error("Просмотр файлов не отмечает тему прочитанной")
     }
 }

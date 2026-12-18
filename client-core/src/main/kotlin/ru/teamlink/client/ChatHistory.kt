@@ -1,6 +1,7 @@
 package ru.teamlink.client
 
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.sync.Mutex
@@ -15,8 +16,9 @@ internal class ChatHistory(private val api: ChatApi, private val me: Long, priva
         private set
     var more by mutableStateOf(false)
         private set
-    var loaded by mutableStateOf(false)
+    var refreshCount by mutableIntStateOf(0)
         private set
+    val loaded get() = refreshCount != 0
 
     suspend fun refresh(target: Long? = null) = lock.withLock {
         val anchor = if (loaded) messages.lastOrNull()?.id ?: 0L else target
@@ -30,7 +32,8 @@ internal class ChatHistory(private val api: ChatApi, private val me: Long, priva
         val boundary = messages.firstOrNull()?.id
         if (boundary == null || page.isEmpty() || page.first().id < boundary) more = page.size == HISTORY_PAGE
         messages = (messages + fresh).associateBy { it.id }.values.sortedBy { it.id }
-        loaded = true
+        // После переподключения видимый диапазон может не измениться, а отметку нужно повторить.
+        refreshCount++
     }
 
     private suspend fun fetch(before: Long?): List<Message> {
@@ -39,6 +42,14 @@ internal class ChatHistory(private val api: ChatApi, private val me: Long, priva
             throw ChatFailure("Сервер вернул неверную страницу диалога.")
         }
         return page.sortedBy { it.id }
+    }
+
+    suspend fun markRead(through: Long) = lock.withLock {
+        fun incoming(row: Message) = row.senderId == peer && !row.read && row.id <= through
+        val last = messages.lastOrNull(::incoming) ?: return@withLock false
+        api.readMessages(peer, last.id)
+        messages = messages.map { if (incoming(it)) it.copy(read = true) else it }
+        true
     }
 
     suspend fun loadMore() = lock.withLock {

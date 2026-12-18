@@ -26,6 +26,48 @@ class ChatTest {
     private val receiving = client.chat(ClientSession(executor, LOCAL, "executor@teamlink.test"))
 
     @Test
+    fun `refresh retries a failed receipt even when the last visible message is unchanged`() = runBlocking {
+        val row = sending.send(OutgoingMessage(2, "Проверка", "1"))
+        var attempts = 0
+        val network = object : ChatApi by receiving {
+            override suspend fun readMessages(peer: Long, through: Long) {
+                if (++attempts == 1) throw IOException()
+                receiving.readMessages(peer, through)
+            }
+        }
+        val history = ChatHistory(network, 2, 1)
+        history.refresh()
+        val before = history.refreshCount
+        assertThrows(IOException::class.java) { runBlocking { history.markRead(row.id) } }
+        assertFalse(history.messages.single().read)
+        history.refresh()
+        assertTrue(history.refreshCount > before)
+        assertTrue(history.markRead(row.id))
+        history.refresh()
+        assertFalse(history.markRead(row.id))
+        assertEquals(2, attempts)
+    }
+
+    @Test
+    fun `read receipt stops at last visible incoming message and respects other dialogs`() = runBlocking {
+        val first = sending.send(OutgoingMessage(2, "Один", "1"))
+        val next = sending.send(OutgoingMessage(2, "Два", "2"))
+        sending.send(OutgoingMessage(3, "Другой", "3"))
+        receiving.send(OutgoingMessage(1, "Ответ", "4"))
+        val history = ChatHistory(receiving, 2, 1)
+        history.refresh()
+        suspend fun count() = receiving.contacts().single { it.id == 1L }.unread
+        assertEquals(2, count())
+        assertTrue(history.markRead(first.id))
+        assertFalse(history.markRead(first.id))
+        assertEquals(1, count())
+        assertTrue(history.markRead(next.id))
+        assertEquals(0, count())
+        assertEquals(listOf(true, true, false), sending.history(2).map { it.read })
+        assertFalse(sending.history(3).single().read)
+    }
+
+    @Test
     fun `lost acknowledgement preserves UUID and retry creates a single message`() = runBlocking {
         val sent = mutableListOf<String>()
         val network = object : ChatApi by sending {
@@ -106,12 +148,14 @@ class ChatTest {
                 assertEquals(listOf(contact), chat.contacts())
                 assertEquals(listOf(row), chat.history(2, 12))
                 assertEquals(row, chat.send(OutgoingMessage(2, row.body, id)))
+                chat.readMessages(2, row.id)
                 val body = """{"recipientId":2,"body":"Привет","client_id":"$id"}"""
                 assertEquals(
                     listOf(
                         "GET /api/v1/contacts Bearer jwt",
                         "GET /api/v1/messages?with=2&limit=$HISTORY_PAGE&before=12 Bearer jwt",
                         "POST /api/v1/messages Bearer jwt $body",
+                        """PATCH /api/v1/messages/read Bearer jwt {"with":2,"through":10}""",
                     ),
                     requests,
                 )
