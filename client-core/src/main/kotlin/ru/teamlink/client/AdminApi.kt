@@ -16,17 +16,18 @@ import io.ktor.http.isSuccess
 import io.ktor.serialization.ContentConvertException
 import kotlinx.serialization.SerializationException
 import ru.teamlink.shared.api.ApiPaths
-import ru.teamlink.shared.dto.Account
-import ru.teamlink.shared.dto.AccountChange
-import ru.teamlink.shared.dto.AccountCreated
-import ru.teamlink.shared.dto.CreateAccount
+import ru.teamlink.shared.dto.CreateUserRequest
+import ru.teamlink.shared.dto.UpdateUserRequest
+import ru.teamlink.shared.dto.UserDto
+import ru.teamlink.shared.dto.error
 import ru.teamlink.shared.model.Role
 import java.io.IOException
+import kotlin.time.Clock
 
 interface AdminApi {
-    suspend fun users(): List<Account>
-    suspend fun create(request: CreateAccount): AccountCreated
-    suspend fun change(id: Long, change: AccountChange): Account
+    suspend fun users(): List<UserDto>
+    suspend fun create(request: CreateUserRequest): UserDto
+    suspend fun change(id: Long, change: UpdateUserRequest): UserDto
 }
 
 class AdminFailure(val reason: String, val expired: Boolean = false) : IOException(reason)
@@ -40,10 +41,10 @@ internal class KtorAdmin(
         if (session.user.role != Role.ADMIN) throw AdminFailure("Требуются права администратора.")
     }
 
-    override suspend fun users(): List<Account> =
+    override suspend fun users(): List<UserDto> =
         http.get(url + ApiPaths.USERS) { bearerAuth(session.token) }.accountResult()
 
-    override suspend fun create(request: CreateAccount): AccountCreated {
+    override suspend fun create(request: CreateUserRequest): UserDto {
         request.error()?.let { throw AdminFailure(it) }
         return http.post(url + ApiPaths.USERS) {
             bearerAuth(session.token)
@@ -52,13 +53,17 @@ internal class KtorAdmin(
         }.accountResult()
     }
 
-    override suspend fun change(id: Long, change: AccountChange): Account {
+    override suspend fun change(id: Long, change: UpdateUserRequest): UserDto {
         change.error(id == session.user.id)?.let { throw AdminFailure(it) }
-        return http.patch(url + ApiPaths.user(id)) {
+        val saved = http.patch(url + ApiPaths.user(id)) {
             bearerAuth(session.token)
             contentType(ContentType.Application.Json)
             setBody(change)
-        }.accountResult()
+        }.accountResult<UserDto>()
+        if (change.unlock == true && saved.lockedUntil?.let { it > Clock.System.now() } == true) {
+            throw AdminFailure("Сервер не снял временную блокировку. Обновите список сотрудников.")
+        }
+        return saved
     }
 
     private suspend inline fun <reified T> HttpResponse.accountResult(): T {

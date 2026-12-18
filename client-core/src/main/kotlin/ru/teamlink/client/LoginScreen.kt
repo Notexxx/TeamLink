@@ -43,7 +43,7 @@ internal class LoginScreen(
     private val title: String,
     private val testMode: Boolean,
 ) : Screen(api) {
-    private var server by mutableStateOf("http://localhost:8080")
+    private var server by mutableStateOf(auth.initialServer)
 
     @Composable
     override fun Content() {
@@ -73,9 +73,11 @@ internal class LoginScreen(
                     { server = it },
                     Modifier.fillMaxWidth(),
                     label = { Text("Адрес сервера") },
+                    supportingText = { Text("После входа оба приложения запомнят адрес.") },
                     singleLine = true,
                     enabled = enabled,
                 )
+                connectionCheck(api, server, enabled)
             }
             OutlinedTextField(
                 email,

@@ -34,12 +34,10 @@ import ru.teamlink.client.AdminFailure
 import ru.teamlink.client.ApiClient
 import ru.teamlink.client.ClientSession
 import ru.teamlink.client.Screen
-import ru.teamlink.shared.dto.Account
-import ru.teamlink.shared.dto.AccountChange
-import ru.teamlink.shared.dto.AccountCreated
-import ru.teamlink.shared.dto.CreateAccount
+import ru.teamlink.shared.dto.CreateUserRequest
+import ru.teamlink.shared.dto.UpdateUserRequest
+import ru.teamlink.shared.dto.UserDto
 import java.io.IOException
-import kotlin.time.Clock
 
 internal class AdminScreen(
     api: ApiClient,
@@ -47,13 +45,13 @@ internal class AdminScreen(
     private val logout: () -> Unit,
 ) : Screen(api) {
     private val admin = api.admin(session)
-    private var users by mutableStateOf(emptyList<Account>())
+    private var users by mutableStateOf(emptyList<UserDto>())
     private var query by mutableStateOf("")
     private var busy by mutableStateOf(false)
     private var error by mutableStateOf<String?>(null)
     private var editor by mutableStateOf(false)
-    private var selected by mutableStateOf<Account?>(null)
-    private var issued by mutableStateOf<AccountCreated?>(null)
+    private var selected by mutableStateOf<UserDto?>(null)
+    private var issued by mutableStateOf<CreateUserRequest?>(null)
 
     @Composable
     override fun Content() {
@@ -96,11 +94,11 @@ internal class AdminScreen(
     }
 
     @Composable
-    private fun accountRow(user: Account) {
+    private fun accountRow(user: UserDto) {
         val self = user.id == session.user.id
         val status = when {
             !user.isActive -> "Заблокирован"
-            user.lockedUntil?.let { it > Clock.System.now() } == true -> "Вход временно заблокирован"
+            user.loginLocked() -> "Вход временно заблокирован"
             else -> "Активен"
         }
         Surface(shape = MaterialTheme.shapes.medium) {
@@ -124,7 +122,7 @@ internal class AdminScreen(
         }
     }
 
-    private fun edit(user: Account?) {
+    private fun edit(user: UserDto?) {
         selected = user
         error = null
         editor = true
@@ -140,9 +138,9 @@ internal class AdminScreen(
         users = admin.users()
     }
 
-    private suspend fun save(new: CreateAccount?, changes: AccountChange?) = request {
+    private suspend fun save(new: CreateUserRequest?, changes: UpdateUserRequest?) = request {
         val saved = if (new != null) {
-            admin.create(new).also { issued = it }.account
+            admin.create(new).also { issued = new }
         } else {
             admin.change(checkNotNull(selected).id, checkNotNull(changes))
         }

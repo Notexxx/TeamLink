@@ -20,7 +20,12 @@ internal sealed interface AuthState {
     }
 }
 
-internal class AuthStore(private val api: ApiClient, private val roles: Set<Role>) {
+internal class AuthStore(
+    private val api: ApiClient,
+    private val roles: Set<Role>,
+    private val address: ServerAddress? = null,
+) {
+    val initialServer = address?.read() ?: DEFAULT_SERVER
     private val state = MutableStateFlow<AuthState>(AuthState.SignedOut())
     val status = state.asStateFlow()
 
@@ -30,7 +35,9 @@ internal class AuthStore(private val api: ApiClient, private val roles: Set<Role
         if (previous !is AuthState.SignedOut || !state.compareAndSet(previous, attempt)) return
         try {
             val result = authenticate(server.trim(), LoginRequest(email.trim(), password))
-            state.compareAndSet(attempt, result)
+            if (state.compareAndSet(attempt, result) && result is AuthState.SignedIn) {
+                address?.save(result.session.server)
+            }
         } finally {
             state.compareAndSet(attempt, AuthState.SignedOut())
         }

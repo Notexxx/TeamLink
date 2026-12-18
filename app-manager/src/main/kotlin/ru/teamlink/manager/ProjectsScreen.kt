@@ -30,6 +30,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -59,6 +60,7 @@ internal class ProjectsScreen(
     private var selectedId by mutableStateOf<Long?>(null)
     private var archived by mutableStateOf(false)
     private var editor by mutableStateOf(false)
+    private var discussion by mutableStateOf<TopicsScreen?>(null)
     private var original by mutableStateOf<ProjectDto?>(null)
     private var confirming by mutableStateOf(false)
     private var busy by mutableStateOf(false)
@@ -66,6 +68,10 @@ internal class ProjectsScreen(
 
     @Composable
     override fun Content() {
+        discussion?.let {
+            it.Content()
+            return
+        }
         val scope = rememberCoroutineScope()
         val visible = owned.filter { it.isArchived == archived }
         val selected = visible.find { it.id == selectedId } ?: visible.firstOrNull()
@@ -76,24 +82,7 @@ internal class ProjectsScreen(
                 if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
                 Row(Modifier.fillMaxSize().horizontalScroll(rememberScrollState())) {
                     sidebar(visible, selected)
-                    Column(
-                        Modifier.widthIn(min = 420.dp, max = 620.dp)
-                            .verticalScroll(rememberScrollState()).padding(32.dp),
-                        verticalArrangement = Arrangement.spacedBy(20.dp),
-                    ) {
-                        if (!editor) error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                        if (selected != null) {
-                            details(
-                                selected,
-                                busy,
-                                edit = { edit(selected) },
-                                archive = { confirming = true },
-                                restore = { scope.launch { setArchived(selected, false) } },
-                            )
-                        } else if (!busy && error == null) {
-                            Text(if (archived) "В архиве пока нет проектов" else "Создайте первый проект")
-                        }
-                    }
+                    projectPanel(selected)
                 }
             }
         }
@@ -112,6 +101,34 @@ internal class ProjectsScreen(
             }
         }
         if (confirming && selected != null) confirmArchive(selected)
+    }
+
+    @Composable
+    private fun projectPanel(selected: ProjectDto?) {
+        val scope = rememberCoroutineScope()
+        var showMembers by remember(selected?.id, error) { mutableStateOf(false) }
+        if (showMembers && selected != null) {
+            if (!busy) projectMembers(selected, projects, logout) { showMembers = false }
+            return
+        }
+        Column(
+            Modifier.widthIn(min = 420.dp, max = 620.dp).verticalScroll(rememberScrollState()).padding(32.dp),
+            verticalArrangement = Arrangement.spacedBy(20.dp),
+        ) {
+            if (!editor) error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            if (selected != null) {
+                details(
+                    selected,
+                    busy,
+                    members = { showMembers = true },
+                    edit = { edit(selected) },
+                    archive = { confirming = true },
+                    restore = { scope.launch { setArchived(selected, false) } },
+                )
+            } else if (!busy && error == null) {
+                Text(if (archived) "В архиве пока нет проектов" else "Создайте первый проект")
+            }
+        }
     }
 
     @Composable
@@ -150,6 +167,14 @@ internal class ProjectsScreen(
                             "Участников ${project.memberCount}   ·   Открытых тем ${project.openTopicCount}",
                             style = MaterialTheme.typography.bodySmall,
                         )
+                        if (active) {
+                            TextButton(
+                                enabled = !busy,
+                                onClick = {
+                                    discussion = TopicsScreen(api, session, project, logout) { discussion = null }
+                                },
+                            ) { Text("Темы проекта →") }
+                        }
                     }
                 }
             }
@@ -257,6 +282,7 @@ private fun header(name: String, busy: Boolean, logout: () -> Unit, refresh: () 
 private fun details(
     project: ProjectDto,
     busy: Boolean,
+    members: () -> Unit,
     edit: () -> Unit,
     archive: () -> Unit,
     restore: () -> Unit,
@@ -268,9 +294,10 @@ private fun details(
     )
     Text(project.name, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
     Text(project.description.ifBlank { "Описание пока не добавлено" })
-    Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+    Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
         metric("Участники", project.memberCount)
         metric("Открытые темы", project.openTopicCount)
+        OutlinedButton(onClick = members, enabled = !busy) { Text("Состав проекта") }
     }
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         if (project.isArchived) {

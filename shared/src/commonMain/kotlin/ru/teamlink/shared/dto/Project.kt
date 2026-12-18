@@ -1,6 +1,7 @@
 package ru.teamlink.shared.dto
 
 import kotlinx.serialization.Serializable
+import kotlin.time.Instant
 
 @Serializable
 data class ProjectDto(
@@ -11,6 +12,15 @@ data class ProjectDto(
     val isArchived: Boolean,
     val memberCount: Int,
     val openTopicCount: Int,
+    val unreadCommentCount: Int? = null,
+)
+
+@Serializable
+data class ProjectMemberDto(
+    val userId: Long,
+    val fullName: String,
+    val email: String,
+    val joinedAt: Instant,
 )
 
 @Serializable

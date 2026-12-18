@@ -11,9 +11,27 @@ data class DatabaseConfig(
         get() = "jdbc:postgresql://$host:$port/$name"
 }
 
+data class JwtConfig(
+    val secret: String = DEFAULT_SECRET,
+    val issuer: String = DEFAULT_ISSUER,
+    val audience: String = DEFAULT_AUDIENCE,
+    val realm: String = DEFAULT_REALM,
+    val expiresInMinutes: Long = DEFAULT_EXPIRES_IN_MINUTES,
+) {
+    companion object {
+        const val DEFAULT_SECRET = "dev_jwt_secret_change_me_min_32_chars_long"
+        const val DEFAULT_ISSUER = "teamlink"
+        const val DEFAULT_AUDIENCE = "teamlink-clients"
+        const val DEFAULT_REALM = "TeamLink API"
+        const val DEFAULT_EXPIRES_IN_MINUTES = 480L
+    }
+}
+
 data class AppConfig(
     val port: Int,
     val database: DatabaseConfig,
+    val jwt: JwtConfig = JwtConfig(),
+    val seedDemoUsers: Boolean = true,
 ) {
     companion object {
         private const val DEFAULT_SERVER_PORT = 8080
@@ -28,6 +46,14 @@ data class AppConfig(
                 user = env["POSTGRES_USER"] ?: "teamlink",
                 password = env["POSTGRES_PASSWORD"] ?: "teamlink_dev_password",
             ),
+            jwt = JwtConfig(
+                secret = env["JWT_SECRET"]?.takeIf { it.isNotBlank() } ?: JwtConfig.DEFAULT_SECRET,
+                issuer = env["JWT_ISSUER"]?.takeIf { it.isNotBlank() } ?: JwtConfig.DEFAULT_ISSUER,
+                audience = env["JWT_AUDIENCE"]?.takeIf { it.isNotBlank() } ?: JwtConfig.DEFAULT_AUDIENCE,
+                expiresInMinutes = env["JWT_EXPIRES_MINUTES"]?.toLongOrNull()
+                    ?: JwtConfig.DEFAULT_EXPIRES_IN_MINUTES,
+            ),
+            seedDemoUsers = env["SEED_DEMO_USERS"]?.lowercase() != "false",
         )
     }
 }

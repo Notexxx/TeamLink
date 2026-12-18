@@ -10,39 +10,61 @@ import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
-import ru.teamlink.shared.dto.Account
-import ru.teamlink.shared.dto.AccountChange
-import ru.teamlink.shared.dto.AccountCreated
-import ru.teamlink.shared.dto.CreateAccount
+import ru.teamlink.shared.dto.CreateUserRequest
 import ru.teamlink.shared.dto.CurrentUser
 import ru.teamlink.shared.dto.LoginRequest
+import ru.teamlink.shared.dto.UpdateUserRequest
+import ru.teamlink.shared.dto.UserDto
+import ru.teamlink.shared.dto.error
 import ru.teamlink.shared.model.Role
 import java.net.InetSocketAddress
+import kotlin.time.Instant
 
 class AdminApiTest {
     private val user = CurrentUser(3, "Администратор", Role.ADMIN)
     private val admin = ClientSession(user, LOCAL, "admin@teamlink.test")
-    private val request = CreateAccount("Анна Орлова", "anna@teamlink.test", Role.EXECUTOR)
+    private val request = CreateUserRequest("anna@teamlink.test", "Анна Орлова", "test-only", Role.EXECUTOR)
+
+    @Test
+    fun `admin uses the users contract without a password in the response`() {
+        val body = """
+            {"id":7,"email":"anna@teamlink.test","fullName":"Анна Орлова",
+             "role":"EXECUTOR","isActive":true,"emailNotify":false}
+        """.trimIndent()
+        val user = Json.decodeFromString<UserDto>(body)
+        assertNull(user.lockedUntil)
+        assertFalse(user.emailNotify)
+        val payload = Json.parseToJsonElement(Json.encodeToString(request))
+        val expected = """
+            {"email":"anna@teamlink.test","fullName":"Анна Орлова","password":"test-only","role":"EXECUTOR"}
+        """.trimIndent()
+        assertEquals(Json.parseToJsonElement(expected), payload)
+        assertEquals("""{"role":"MANAGER"}""", Json.encodeToString(UpdateUserRequest(role = Role.MANAGER)))
+        assertEquals("""{"unlock":true}""", Json.encodeToString(UpdateUserRequest(unlock = true)))
+        assertNotNull(request.copy(password = "short").error())
+        assertNotNull(UpdateUserRequest().error(self = false))
+    }
 
     @Test
     fun `create role change and block revoke sessions and never list password`() = runBlocking {
         val client = TestApiClient()
         val api = client.admin(admin)
         val created = api.create(request)
-        val id = created.account.id
-        val credentials = LoginRequest(request.email, created.temporaryPassword)
+        val id = created.id
+        val credentials = LoginRequest(request.email, request.password)
         val first = client.login(LOCAL, credentials)
-        assertFalse(created.toString().contains(created.temporaryPassword))
-        assertFalse(Json.encodeToString(api.users()).contains(created.temporaryPassword))
+        assertFalse(request.toString().contains(request.password))
+        assertFalse(Json.encodeToString(created).contains(request.password))
+        assertFalse(Json.encodeToString(api.users()).contains(request.password))
         val duplicate = request.copy(email = request.email.uppercase())
         assertThrows(AdminFailure::class.java) { runBlocking { api.create(duplicate) } }
-        api.change(id, AccountChange(role = Role.MANAGER))
+        api.change(id, UpdateUserRequest(role = Role.MANAGER))
         assertThrows(LoginFailure::class.java) { runBlocking { client.currentUser(LOCAL, first.token) } }
         val second = client.login(LOCAL, credentials)
         assertEquals(Role.MANAGER, client.currentUser(LOCAL, second.token).role)
-        api.change(id, AccountChange(isActive = false))
+        api.change(id, UpdateUserRequest(isActive = false))
         assertThrows(LoginFailure::class.java) { runBlocking { client.login(LOCAL, credentials) } }
-        api.change(id, AccountChange(isActive = true))
+        api.change(id, UpdateUserRequest(isActive = true))
         assertThrows(LoginFailure::class.java) { runBlocking { client.currentUser(LOCAL, second.token) } }
         assertEquals(id, client.currentUser(LOCAL, client.login(LOCAL, credentials).token).id)
     }
@@ -57,7 +79,7 @@ class AdminApiTest {
         }
         assertNotNull(api.users().single { it.id == 2L }.lockedUntil)
         assertThrows(LoginFailure::class.java) { runBlocking { client.login(LOCAL, login) } }
-        assertNull(api.change(2, AccountChange(unlock = true)).lockedUntil)
+        assertNull(api.change(2, UpdateUserRequest(unlock = true)).lockedUntil)
         assertEquals(2L, client.currentUser(LOCAL, client.login(LOCAL, login).token).id)
     }
 
@@ -68,20 +90,20 @@ class AdminApiTest {
         val other = client.admin(ClientSession(manager, LOCAL, "manager@teamlink.test"))
         assertThrows(AdminFailure::class.java) { runBlocking { other.users() } }
         val api = client.admin(admin)
-        fun denied(id: Long, change: AccountChange) {
+        fun denied(id: Long, change: UpdateUserRequest) {
             assertThrows(AdminFailure::class.java) { runBlocking { api.change(id, change) } }
         }
-        denied(user.id, AccountChange(isActive = false))
-        denied(user.id, AccountChange(role = Role.EXECUTOR))
-        denied(manager.id, AccountChange(role = Role.EXECUTOR))
+        denied(user.id, UpdateUserRequest(isActive = false))
+        denied(user.id, UpdateUserRequest(role = Role.EXECUTOR))
+        denied(manager.id, UpdateUserRequest(role = Role.EXECUTOR))
         assertNotNull(request.copy(fullName = " ").error())
         assertNotNull(request.copy(email = "wrong").error())
     }
 
     @Test
     fun `user routes use bearer and minimal updates and expire on unauthorized`() = runBlocking {
-        val account = Account(7, request.fullName, request.email, request.role, true)
-        val created = AccountCreated(account, "one-time")
+        val account = UserDto(7, request.email, request.fullName, request.role, true, true)
+        val locked = account.copy(lockedUntil = Instant.parse("2099-01-01T00:00:00Z"))
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
         val requests = mutableListOf<String>()
         server.createContext("/") { exchange ->
@@ -89,10 +111,11 @@ class AdminApiTest {
             val auth = exchange.requestHeaders.getFirst("Authorization")
             val body = exchange.requestBody.bufferedReader().use { it.readText() }
             requests += "$method ${exchange.requestURI} $auth $body".trim()
-            val json = when (method) {
-                "GET" -> Json.encodeToString(listOf(account))
-                "PATCH" -> Json.encodeToString(account.copy(isActive = false))
-                else -> Json.encodeToString(created)
+            val json = when {
+                method == "GET" -> Json.encodeToString(listOf(account))
+                body == """{"unlock":true}""" -> Json.encodeToString(locked)
+                method == "PATCH" -> Json.encodeToString(account.copy(isActive = false))
+                else -> Json.encodeToString(account)
             }.toByteArray()
             val status = when {
                 auth == "Bearer expired" -> UNAUTHORIZED
@@ -109,13 +132,18 @@ class AdminApiTest {
                 val origin = "$LOCAL:${server.address.port}"
                 val api = client.admin(ClientSession(user, origin, "jwt"))
                 assertEquals(listOf(account), api.users())
-                assertEquals(created, api.create(request))
-                assertFalse(api.change(account.id, AccountChange(isActive = false)).isActive)
+                assertEquals(account, api.create(request))
+                assertFalse(api.change(account.id, UpdateUserRequest(isActive = false)).isActive)
+                val denied = assertThrows(AdminFailure::class.java) {
+                    runBlocking { api.change(account.id, UpdateUserRequest(unlock = true)) }
+                }
+                assertFalse(denied.expired)
                 assertEquals(
                     listOf(
                         "GET /api/v1/users Bearer jwt",
                         "POST /api/v1/users Bearer jwt ${Json.encodeToString(request)}",
                         """PATCH /api/v1/users/7 Bearer jwt {"isActive":false}""",
+                        """PATCH /api/v1/users/7 Bearer jwt {"unlock":true}""",
                     ),
                     requests,
                 )

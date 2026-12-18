@@ -1,12 +1,12 @@
 package ru.teamlink.client
 
-import ru.teamlink.shared.dto.Account
-import ru.teamlink.shared.dto.AccountChange
-import ru.teamlink.shared.dto.AccountCreated
-import ru.teamlink.shared.dto.CreateAccount
+import ru.teamlink.shared.dto.CreateUserRequest
 import ru.teamlink.shared.dto.CurrentUser
 import ru.teamlink.shared.dto.LoginRequest
 import ru.teamlink.shared.dto.LoginResponse
+import ru.teamlink.shared.dto.UpdateUserRequest
+import ru.teamlink.shared.dto.UserDto
+import ru.teamlink.shared.dto.error
 import ru.teamlink.shared.model.Role
 import java.util.UUID
 import kotlin.time.Clock
@@ -14,8 +14,9 @@ import kotlin.time.Duration.Companion.minutes
 
 // Данные для TEAMLINK_AUTH_MOCK. Не записываем пароли и токены на диск.
 internal class TestDirectory(initial: Map<String, CurrentUser>) {
-    private val users = initial.map { (email, u) -> Account(u.id, u.fullName, email, u.role, true) }
-        .associateBy { it.id }.toMutableMap()
+    private val users = initial.map { (email, u) ->
+        UserDto(u.id, email, u.fullName, u.role, isActive = true, emailNotify = true)
+    }.associateBy { it.id }.toMutableMap()
     private val passwords = initial.values.associate { it.id to "test" }.toMutableMap()
     private val sessions = initial.mapValues { it.value.id }.toMutableMap()
     private val attempts = mutableMapOf<Long, Int>()
@@ -39,7 +40,7 @@ internal class TestDirectory(initial: Map<String, CurrentUser>) {
         return LoginResponse(token)
     }
 
-    private fun checkPassword(user: Account, password: String) {
+    private fun checkPassword(user: UserDto, password: String) {
         if (password == passwords[user.id]) return
         val failures = attempts.getOrDefault(user.id, 0) + 1
         if (failures >= MAX_ATTEMPTS) {
@@ -58,24 +59,24 @@ internal class TestDirectory(initial: Map<String, CurrentUser>) {
             }
         }
 
-        override suspend fun users(): List<Account> {
+        override suspend fun users(): List<UserDto> {
             verify()
             return users.values.toList()
         }
 
-        override suspend fun create(request: CreateAccount): AccountCreated {
+        override suspend fun create(request: CreateUserRequest): UserDto {
             verify()
             request.error()?.let { throw AdminFailure(it) }
-            if (users.values.any { it.email.equals(request.email, true) }) throw AdminFailure("E-mail уже занят.")
+            val email = request.email.trim().lowercase()
+            if (users.values.any { it.email == email }) throw AdminFailure("E-mail уже занят.")
             val id = users.keys.max() + 1
-            val user = Account(id, request.fullName.trim(), request.email, request.role, true)
-            val password = UUID.randomUUID().toString()
+            val user = UserDto(id, email, request.fullName.trim(), request.role, isActive = true, emailNotify = true)
             users[id] = user
-            passwords[id] = password
-            return AccountCreated(user, password)
+            passwords[id] = request.password
+            return user
         }
 
-        override suspend fun change(id: Long, change: AccountChange): Account {
+        override suspend fun change(id: Long, change: UpdateUserRequest): UserDto {
             verify()
             change.error(id == session.user.id)?.let { throw AdminFailure(it) }
             if (change.role != null && change.role != Role.MANAGER && projects.list().any { it.ownerId == id }) {
@@ -85,13 +86,16 @@ internal class TestDirectory(initial: Map<String, CurrentUser>) {
         }
     }
 
-    private fun update(id: Long, change: AccountChange): Account {
+    private fun update(id: Long, change: UpdateUserRequest): UserDto {
         val user = users[id] ?: throw AdminFailure("Сотрудник не найден.")
         val updated = user.copy(
+            fullName = change.fullName?.trim() ?: user.fullName,
+            emailNotify = change.emailNotify ?: user.emailNotify,
             role = change.role ?: user.role,
             isActive = change.isActive ?: user.isActive,
             lockedUntil = user.lockedUntil.takeUnless { change.unlock == true },
         )
+        change.password?.let { passwords[id] = it }
         if (change.unlock == true) attempts.remove(id)
         if (!updated.isActive || updated.role != user.role) sessions.entries.removeIf { it.value == id }
         users[id] = updated

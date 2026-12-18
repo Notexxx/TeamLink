@@ -24,12 +24,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
-import ru.teamlink.shared.dto.Account
-import ru.teamlink.shared.dto.AccountChange
-import ru.teamlink.shared.dto.AccountCreated
-import ru.teamlink.shared.dto.CreateAccount
+import ru.teamlink.shared.dto.CreateUserRequest
+import ru.teamlink.shared.dto.UpdateUserRequest
+import ru.teamlink.shared.dto.UserDto
+import ru.teamlink.shared.dto.error
 import ru.teamlink.shared.model.Role
+import java.util.UUID
 import kotlin.time.Clock
+
+internal fun UserDto.loginLocked() = lockedUntil?.let { it > Clock.System.now() } == true
 
 internal fun roleName(role: Role) = when (role) {
     Role.ADMIN -> "Администратор"
@@ -39,18 +42,19 @@ internal fun roleName(role: Role) = when (role) {
 
 @Composable
 internal fun accountForm(
-    user: Account?,
+    user: UserDto?,
     busy: Boolean,
     error: String?,
     cancel: () -> Unit,
-    save: (CreateAccount?, AccountChange?) -> Unit,
+    save: (CreateUserRequest?, UpdateUserRequest?) -> Unit,
 ) {
     var name by remember { mutableStateOf("") }
     var email by remember { mutableStateOf("") }
     var role by remember { mutableStateOf(user?.role ?: Role.EXECUTOR) }
     var active by remember { mutableStateOf(user?.isActive ?: true) }
     var unlock by remember { mutableStateOf(false) }
-    val new = CreateAccount(name.trim(), email.trim(), role).takeIf { user == null }
+    val password = remember(user) { if (user == null) UUID.randomUUID().toString() else null }
+    val new = password?.let { CreateUserRequest(email.trim(), name.trim(), it, role) }
     val changes = user?.changes(role, active, unlock)
     val problem = new?.error() ?: changes?.error(self = false)
     AlertDialog(
@@ -67,7 +71,7 @@ internal fun accountForm(
                 } else {
                     Text(user.email)
                     option("Доступ разрешён", active, busy) { active = it }
-                    if (user.lockedUntil?.let { it > Clock.System.now() } == true) {
+                    if (user.loginLocked()) {
                         option("Снять временную блокировку", unlock, busy) { unlock = it }
                     }
                 }
@@ -88,14 +92,14 @@ internal fun accountForm(
     )
 }
 
-private fun Account.changes(selected: Role, active: Boolean, unlock: Boolean) = AccountChange(
+private fun UserDto.changes(selected: Role, active: Boolean, unlock: Boolean) = UpdateUserRequest(
     role = selected.takeIf { it != role },
     isActive = active.takeIf { it != isActive },
     unlock = true.takeIf { unlock },
 )
 
 @Composable
-private fun formError(error: String?, problem: String?, new: CreateAccount?) {
+private fun formError(error: String?, problem: String?, new: CreateUserRequest?) {
     val message = error ?: problem?.takeIf { !new?.email.isNullOrEmpty() }
     if (message != null) Text(message, color = MaterialTheme.colorScheme.error)
 }
@@ -121,14 +125,14 @@ private fun option(label: String, value: Boolean, busy: Boolean, change: (Boolea
 }
 
 @Composable
-internal fun passwordNotice(created: AccountCreated, dismiss: () -> Unit) {
+internal fun passwordNotice(created: CreateUserRequest, dismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = {},
-        title = { Text("Временный пароль") },
+        title = { Text("Начальный пароль") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(created.account.email)
-                SelectionContainer { Text(created.temporaryPassword, fontFamily = FontFamily.Monospace) }
+                Text(created.email)
+                SelectionContainer { Text(created.password, fontFamily = FontFamily.Monospace) }
                 Text("Передайте пароль сотруднику по защищённому каналу. После закрытия он больше не появится.")
             }
         },
