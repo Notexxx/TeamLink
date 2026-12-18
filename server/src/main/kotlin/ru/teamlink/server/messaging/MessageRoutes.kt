@@ -7,6 +7,7 @@ import io.ktor.server.request.receive
 import io.ktor.server.response.respond
 import io.ktor.server.routing.Route
 import io.ktor.server.routing.get
+import io.ktor.server.routing.patch
 import io.ktor.server.routing.post
 import io.ktor.server.websocket.webSocket
 import io.ktor.websocket.Frame
@@ -18,6 +19,7 @@ import ru.teamlink.server.auth.requireAuthenticatedUser
 import ru.teamlink.server.common.BadRequestException
 import ru.teamlink.shared.api.ApiPaths
 import ru.teamlink.shared.dto.OutgoingMessage
+import ru.teamlink.shared.dto.ReadMessages
 
 fun Route.messageRoutes(
     messageService: MessageService,
@@ -45,6 +47,13 @@ fun Route.messageRoutes(
             val sent = messageService.sendMessage(actor, request)
             val status = if (sent.created) HttpStatusCode.Created else HttpStatusCode.OK
             call.respond(status, sent.message)
+        }
+
+        patch(ApiPaths.MESSAGE_READ) {
+            val actor = call.requireAuthenticatedUser()
+            val request = call.receive<ReadMessages>()
+            messageService.markRead(actor, request)
+            call.respond(HttpStatusCode.NoContent)
         }
     }
 

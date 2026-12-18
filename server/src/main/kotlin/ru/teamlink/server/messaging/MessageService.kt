@@ -9,6 +9,7 @@ import ru.teamlink.server.common.ForbiddenException
 import ru.teamlink.server.common.NotFoundException
 import ru.teamlink.shared.dto.Message
 import ru.teamlink.shared.dto.OutgoingMessage
+import ru.teamlink.shared.dto.ReadMessages
 import java.time.Clock
 import java.time.OffsetDateTime
 import java.time.ZoneOffset
@@ -23,7 +24,7 @@ class MessageService(
     private val realtimePublisher: RealtimePublisher,
     private val clock: Clock = Clock.systemUTC(),
 ) {
-    suspend fun getDialog(
+    fun getDialog(
         actor: AuthenticatedUser,
         peerId: Long,
         limit: Int = DEFAULT_LIMIT,
@@ -31,28 +32,37 @@ class MessageService(
     ): List<Message> {
         validateLimit(limit)
         val peer = requireActivePeer(actor, peerId)
-        val now = OffsetDateTime.now(clock).withOffsetSameInstant(ZoneOffset.UTC)
-
-        val markedCount = messageRepository.markIncomingAsRead(
-            recipientId = actor.id,
-            senderId = peer.id,
-            readAt = now,
-            beforeId = beforeId,
-        )
         val dialog = messageRepository.findDialog(
             userId = actor.id,
             peerId = peer.id,
             limit = limit,
             beforeId = beforeId,
         )
+        return dialog.map { it.toDto() }
+    }
 
+    suspend fun markRead(actor: AuthenticatedUser, request: ReadMessages) {
+        if (request.through <= 0L) {
+            throw BadRequestException("Поле through должно быть положительным числом.")
+        }
+        val peer = requireActivePeer(actor, request.with)
+        val now = OffsetDateTime.now(clock).withOffsetSameInstant(ZoneOffset.UTC)
+        val markedCount = messageRepository.markIncomingAsRead(
+            recipientId = actor.id,
+            senderId = peer.id,
+            throughId = request.through,
+            readAt = now,
+        )
         if (markedCount > 0) {
             realtimePublisher.notifyUser(
                 userId = peer.id,
                 event = RealtimeEvent(type = RealtimeEvent.MESSAGE_READ, peerId = actor.id),
             )
+            realtimePublisher.notifyUser(
+                userId = actor.id,
+                event = RealtimeEvent(type = RealtimeEvent.MESSAGE_READ, peerId = peer.id),
+            )
         }
-        return dialog.map { it.toDto() }
     }
 
     suspend fun sendMessage(actor: AuthenticatedUser, request: OutgoingMessage): SentMessage {

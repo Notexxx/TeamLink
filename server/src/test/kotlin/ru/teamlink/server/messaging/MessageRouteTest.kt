@@ -38,6 +38,7 @@ import ru.teamlink.shared.dto.LoginRequest
 import ru.teamlink.shared.dto.LoginResponse
 import ru.teamlink.shared.dto.Message
 import ru.teamlink.shared.dto.OutgoingMessage
+import ru.teamlink.shared.dto.ReadMessages
 import ru.teamlink.shared.dto.UpdateUserRequest
 import ru.teamlink.shared.model.Role
 import java.util.UUID
@@ -52,6 +53,7 @@ class MessageRouteTest {
 
         assertEquals(HttpStatusCode.Unauthorized, client.get("${ApiPaths.MESSAGES}?with=1").status)
         assertEquals(HttpStatusCode.Unauthorized, client.post(ApiPaths.MESSAGES).status)
+        assertEquals(HttpStatusCode.Unauthorized, client.patch(ApiPaths.MESSAGE_READ).status)
         assertWsUnauthorized(wsClient, ApiPaths.WS)
         assertWsUnauthorized(wsClient, "${ApiPaths.WS}?token=invalid-jwt")
     }
@@ -85,10 +87,17 @@ class MessageRouteTest {
             setBody(json.encodeToString(OutgoingMessage(executorId, "Привет", "not-uuid")))
         }
         assertEquals(HttpStatusCode.BadRequest, badClientId.status)
+
+        val badRead = client.patch(ApiPaths.MESSAGE_READ) {
+            bearerAuth(managerToken)
+            contentType(ContentType.Application.Json)
+            setBody(json.encodeToString(ReadMessages(executorId, 0L)))
+        }
+        assertEquals(HttpStatusCode.BadRequest, badRead.status)
     }
 
     @Test
-    fun `end-to-end chat delivers live WebSocket events, presence, idempotency, pagination, and read receipts`() =
+    fun `end-to-end chat covers WebSocket, unread counters, idempotency, pagination, and read`() =
         testApplication {
             val harness = configureApp()
             val managerToken = loginAs("manager@teamlink.test", "manager123")
@@ -101,67 +110,57 @@ class MessageRouteTest {
             val executorWs = wsClient.webSocketSession("${ApiPaths.WS}?token=${executorToken.encodeURLParameter()}")
             try {
                 awaitCondition { executorId in harness.hub.onlineUserIds() }
-
-                // Исполнитель подключён по WS -> в контактах менеджера online = true
                 val contactsOnline = fetchContacts(managerToken)
                 assertTrue(contactsOnline.single { it.id == executorId }.online)
                 assertFalse(contactsOnline.single { it.id == thirdId }.online)
 
-                // Отправка сообщения создаёт запись (201) и пушит message.new по WS
                 val clientId = UUID.randomUUID().toString()
                 val payload = OutgoingMessage(executorId, "Привет в реальном времени", clientId)
                 val firstPost = postMessage(managerToken, payload)
                 assertEquals(HttpStatusCode.Created, firstPost.status)
                 val created = json.decodeFromString<Message>(firstPost.bodyAsText())
+                val expectedNew = RealtimeEvent(RealtimeEvent.MESSAGE_NEW, messageId = created.id, peerId = managerId)
+                assertEquals(expectedNew, receiveEvent(json, executorWs))
 
-                val wsNewEvent = receiveEvent(executorWs)
-                assertEquals(RealtimeEvent.MESSAGE_NEW, wsNewEvent.type)
-                assertEquals(created.id, wsNewEvent.messageId)
-                assertEquals(managerId, wsNewEvent.peerId)
-
-                // Повторная отправка с тем же client_id не создаёт дубль (200 OK)
                 val retryPost = postMessage(managerToken, payload)
                 assertEquals(HttpStatusCode.OK, retryPost.status)
                 assertEquals(created, json.decodeFromString<Message>(retryPost.bodyAsText()))
 
-                // Подключаем WS менеджера и проверяем отметку прочтения через live-событие message.read
-                val managerWs = wsClient.webSocketSession("${ApiPaths.WS}?token=${managerToken.encodeURLParameter()}")
-                try {
-                    val presenceEvent = receiveEvent(executorWs)
-                    assertEquals(RealtimeEvent.PRESENCE, presenceEvent.type)
-                    assertEquals(managerId, presenceEvent.userId)
-                    assertEquals(true, presenceEvent.online)
-
-                    val executorHistory = fetchHistory(executorToken, managerId)
-                    assertEquals(listOf(created.id), executorHistory.map { it.id })
-
-                    val readEvent = receiveEvent(managerWs)
-                    assertEquals(RealtimeEvent.MESSAGE_READ, readEvent.type)
-                    assertEquals(executorId, readEvent.peerId)
-
-                    val managerHistory = fetchHistory(managerToken, executorId)
-                    assertTrue(managerHistory.single().read)
-                } finally {
-                    managerWs.close()
-                }
-
-                // Пагинация с before и изоляция чужого диалога
                 val secondMsg = json.decodeFromString<Message>(
                     postMessage(managerToken, OutgoingMessage(executorId, "Второе", UUID.randomUUID().toString()))
                         .bodyAsText(),
                 )
+                assertEquals(RealtimeEvent.MESSAGE_NEW, receiveEvent(json, executorWs).type)
                 postMessage(managerToken, OutgoingMessage(thirdId, "Сообщение третьему", UUID.randomUUID().toString()))
+                assertEquals(2, fetchContacts(executorToken).single { it.id == managerId }.unread)
 
-                val pageBefore = fetchHistory(executorToken, managerId, limit = 1, before = secondMsg.id)
-                assertEquals(listOf(created.id), pageBefore.map { it.id })
+                val executorHistory = fetchHistory(executorToken, managerId)
+                assertEquals(listOf(created.id, secondMsg.id), executorHistory.map { it.id })
+                assertEquals(2, fetchContacts(executorToken).single { it.id == managerId }.unread)
+
+                val managerWs = wsClient.webSocketSession("${ApiPaths.WS}?token=${managerToken.encodeURLParameter()}")
+                try {
+                    val presence = receiveEvent(json, executorWs)
+                    assertEquals(RealtimeEvent(RealtimeEvent.PRESENCE, userId = managerId, online = true), presence)
+                    val flow = ReadFlowContext(
+                        executorToken,
+                        managerToken,
+                        managerId,
+                        executorId,
+                        created.id,
+                        secondMsg.id,
+                    )
+                    verifyReadFlow(flow, managerWs)
+                } finally {
+                    managerWs.close()
+                }
+                val page = fetchHistory(executorToken, managerId, limit = 1, before = secondMsg.id)
+                assertEquals(listOf(created.id), page.map { it.id })
             } finally {
                 executorWs.close()
             }
-
-            // После закрытия WS ждём завершения unregister и проверяем online = false
             awaitCondition { harness.hub.onlineUserIds().isEmpty() }
-            val contactsAfterClose = fetchContacts(managerToken)
-            assertFalse(contactsAfterClose.single { it.id == executorId }.online)
+            assertFalse(fetchContacts(managerToken).single { it.id == executorId }.online)
         }
 
     @Test
@@ -235,6 +234,22 @@ class MessageRouteTest {
             setBody(json.encodeToString(payload))
         }
 
+    private suspend fun ApplicationTestBuilder.verifyReadFlow(
+        flow: ReadFlowContext,
+        managerWs: io.ktor.websocket.WebSocketSession,
+    ) {
+        val partial = client.patchRead(json, flow.executorToken, ReadMessages(flow.managerId, flow.firstId))
+        assertEquals(HttpStatusCode.NoContent, partial.status)
+        assertEquals(RealtimeEvent.MESSAGE_READ, receiveEvent(json, managerWs).type)
+        assertEquals(1, fetchContacts(flow.executorToken).single { it.id == flow.managerId }.unread)
+
+        val full = client.patchRead(json, flow.executorToken, ReadMessages(flow.managerId, flow.secondId))
+        assertEquals(HttpStatusCode.NoContent, full.status)
+        assertEquals(RealtimeEvent.MESSAGE_READ, receiveEvent(json, managerWs).type)
+        assertEquals(0, fetchContacts(flow.executorToken).single { it.id == flow.managerId }.unread)
+        assertTrue(fetchHistory(flow.managerToken, flow.executorId).all { it.read })
+    }
+
     private suspend fun ApplicationTestBuilder.fetchHistory(
         token: String,
         peerId: Long,
@@ -249,11 +264,14 @@ class MessageRouteTest {
         return json.decodeFromString(response.bodyAsText())
     }
 
-    private suspend fun receiveEvent(session: io.ktor.websocket.WebSocketSession): RealtimeEvent =
-        withTimeout(WS_EVENT_TIMEOUT_MS) {
-            val frame = session.incoming.receive() as Frame.Text
-            json.decodeFromString<RealtimeEvent>(frame.readText())
-        }
+    private data class ReadFlowContext(
+        val executorToken: String,
+        val managerToken: String,
+        val managerId: Long,
+        val executorId: Long,
+        val firstId: Long,
+        val secondId: Long,
+    )
 
     private data class TestHarness(
         val users: InMemoryUserRepository,
@@ -267,6 +285,19 @@ class MessageRouteTest {
 
 private const val WS_EVENT_TIMEOUT_MS = 5_000L
 private const val POLL_DELAY_MS = 20L
+
+private suspend fun HttpClient.patchRead(json: Json, token: String, payload: ReadMessages) =
+    patch(ApiPaths.MESSAGE_READ) {
+        bearerAuth(token)
+        contentType(ContentType.Application.Json)
+        setBody(json.encodeToString(payload))
+    }
+
+private suspend fun receiveEvent(json: Json, session: io.ktor.websocket.WebSocketSession): RealtimeEvent =
+    withTimeout(WS_EVENT_TIMEOUT_MS) {
+        val frame = session.incoming.receive() as Frame.Text
+        json.decodeFromString<RealtimeEvent>(frame.readText())
+    }
 
 private suspend fun assertWsUnauthorized(wsClient: HttpClient, path: String) {
     val error = runCatching { wsClient.webSocketSession(path).close() }.exceptionOrNull()

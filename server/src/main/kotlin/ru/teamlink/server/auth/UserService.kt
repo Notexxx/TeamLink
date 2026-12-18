@@ -13,6 +13,7 @@ class UserService(
     private val passwordHasher: PasswordHasher,
     private val accessPolicy: AccessPolicy,
     private val onlineUserIds: () -> Set<Long> = { emptySet() },
+    private val unreadCountsBySender: (Long) -> Map<Long, Int> = { emptyMap() },
     private val onUserDeactivated: (Long) -> Unit = {},
 ) {
     fun listUsers(actor: AuthenticatedUser): List<UserDto> {
@@ -22,10 +23,19 @@ class UserService(
 
     fun listContacts(actor: AuthenticatedUser): List<Contact> {
         val online = onlineUserIds()
+        val unreadBySender = unreadCountsBySender(actor.id)
         return userRepository.findAll()
             .filter { it.isActive && it.id != actor.id }
             .sortedBy { it.fullName.lowercase() }
-            .map { Contact(id = it.id, fullName = it.fullName, email = it.email, online = it.id in online) }
+            .map {
+                Contact(
+                    id = it.id,
+                    fullName = it.fullName,
+                    email = it.email,
+                    online = it.id in online,
+                    unread = unreadBySender[it.id] ?: 0,
+                )
+            }
     }
 
     fun createUser(actor: AuthenticatedUser, request: CreateUserRequest): UserDto {

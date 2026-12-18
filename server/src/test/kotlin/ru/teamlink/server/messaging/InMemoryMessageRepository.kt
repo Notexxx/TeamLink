@@ -51,8 +51,8 @@ class InMemoryMessageRepository : MessageRepository {
     override fun markIncomingAsRead(
         recipientId: Long,
         senderId: Long,
+        throughId: Long,
         readAt: OffsetDateTime,
-        beforeId: Long?,
     ): Int {
         var count = 0
         for (index in messages.indices) {
@@ -60,7 +60,7 @@ class InMemoryMessageRepository : MessageRepository {
             val matches = current.senderId == senderId &&
                 current.recipientId == recipientId &&
                 current.readAt == null &&
-                (beforeId == null || current.id < beforeId)
+                current.id <= throughId
             if (matches) {
                 val updated = current.copy(readAt = readAt)
                 messages[index] = updated
@@ -70,4 +70,10 @@ class InMemoryMessageRepository : MessageRepository {
         }
         return count
     }
+
+    @Synchronized
+    override fun countUnreadBySender(recipientId: Long): Map<Long, Int> = messages
+        .filter { it.recipientId == recipientId && it.readAt == null }
+        .groupingBy { it.senderId }
+        .eachCount()
 }

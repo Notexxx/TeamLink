@@ -16,6 +16,7 @@ import ru.teamlink.server.common.ConflictException
 import ru.teamlink.server.common.ForbiddenException
 import ru.teamlink.server.common.NotFoundException
 import ru.teamlink.shared.dto.OutgoingMessage
+import ru.teamlink.shared.dto.ReadMessages
 import ru.teamlink.shared.model.Role
 import java.time.Clock
 import java.time.Instant
@@ -121,12 +122,15 @@ class MessageServiceTest {
             runBlocking { service.sendMessage(manager, OutgoingMessage(third.id, "Привет", validUuid)) }
         }
         assertThrows(ForbiddenException::class.java) {
-            runBlocking { service.getDialog(manager, third.id) }
+            service.getDialog(manager, third.id)
+        }
+        assertThrows(ForbiddenException::class.java) {
+            runBlocking { service.markRead(manager, ReadMessages(third.id, 1L)) }
         }
     }
 
     @Test
-    fun `getDialog paginates with cursor, isolates peers, and emits message read once`() = runBlocking {
+    fun `getDialog paginates with cursor without auto-reading, and markRead advances monotonically`() = runBlocking {
         val sentIds = (1..DIALOG_MESSAGES_COUNT).map { index ->
             service.sendMessage(
                 manager,
@@ -136,43 +140,49 @@ class MessageServiceTest {
         service.sendMessage(manager, OutgoingMessage(third.id, "Чужой диалог", UUID.randomUUID().toString()))
         publisher.events.clear()
 
-        // Загрузка старой страницы с before не должна отмечать прочитанным самое свежее сообщение
+        // Чтение истории не сбрасывает счётчики непрочитанных (важно для свёрнутого окна и фонового обновления)
         val olderPage = service.getDialog(executor, manager.id, limit = PAGE_SIZE, beforeId = sentIds.last())
         assertEquals(listOf("Сообщение 3", "Сообщение 4"), olderPage.map { it.body })
+        assertTrue(publisher.events.isEmpty())
+        assertEquals(mapOf(manager.id to DIALOG_MESSAGES_COUNT), messages.countUnreadBySender(executor.id))
+
+        // Отметка прочтения до предпоследнего сообщения оставляет последнее непрочитанным
+        service.markRead(executor, ReadMessages(with = manager.id, through = sentIds[sentIds.lastIndex - 1]))
+        assertEquals(mapOf(manager.id to 1), messages.countUnreadBySender(executor.id))
         assertEquals(
-            listOf(manager.id to RealtimeEvent(RealtimeEvent.MESSAGE_READ, peerId = executor.id)),
+            listOf(
+                manager.id to RealtimeEvent(RealtimeEvent.MESSAGE_READ, peerId = executor.id),
+                executor.id to RealtimeEvent(RealtimeEvent.MESSAGE_READ, peerId = manager.id),
+            ),
             publisher.events,
         )
 
-        // Свежее сообщение ещё не прочитано до полного обновления диалога
         val managerViewBefore = service.getDialog(manager, executor.id, limit = PAGE_SIZE)
         assertEquals(listOf(true, false), managerViewBefore.map { it.read })
 
-        // Полное чтение диалога отмечает последнее сообщение прочитанным и шлёт message.read один раз
+        // Повторный markRead с меньшим или тем же through не шлёт лишних событий и не откатывает статус
         publisher.events.clear()
-        val latestPage = service.getDialog(executor, manager.id, limit = PAGE_SIZE)
-        assertEquals(listOf("Сообщение 4", "Сообщение 5"), latestPage.map { it.body })
-        assertEquals(
-            listOf(manager.id to RealtimeEvent(RealtimeEvent.MESSAGE_READ, peerId = executor.id)),
-            publisher.events,
-        )
-
-        // Повторное чтение не отправляет лишнее событие message.read
-        publisher.events.clear()
-        service.getDialog(executor, manager.id, limit = PAGE_SIZE)
+        service.markRead(executor, ReadMessages(with = manager.id, through = sentIds.first()))
         assertTrue(publisher.events.isEmpty())
+        assertEquals(mapOf(manager.id to 1), messages.countUnreadBySender(executor.id))
 
+        // Отмечаем последнее сообщение прочитанным
+        service.markRead(executor, ReadMessages(with = manager.id, through = sentIds.last()))
+        assertTrue(messages.countUnreadBySender(executor.id).isEmpty())
         val managerViewAfter = service.getDialog(manager, executor.id, limit = PAGE_SIZE)
         assertTrue(managerViewAfter.all { it.read })
     }
 
     @Test
-    fun `getDialog rejects invalid limit`() {
+    fun `getDialog and markRead validate limit and through`() {
         assertThrows(BadRequestException::class.java) {
-            runBlocking { service.getDialog(manager, executor.id, limit = 0) }
+            service.getDialog(manager, executor.id, limit = 0)
         }
         assertThrows(BadRequestException::class.java) {
-            runBlocking { service.getDialog(manager, executor.id, limit = MessageService.MAX_LIMIT + 1) }
+            service.getDialog(manager, executor.id, limit = MessageService.MAX_LIMIT + 1)
+        }
+        assertThrows(BadRequestException::class.java) {
+            runBlocking { service.markRead(executor, ReadMessages(manager.id, 0L)) }
         }
     }
 

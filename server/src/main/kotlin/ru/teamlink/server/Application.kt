@@ -183,6 +183,7 @@ private fun createServices(dependencies: ServerDependencies, jwtService: JwtServ
             passwordHasher = dependencies.passwordHasher,
             accessPolicy = accessPolicy,
             onlineUserIds = realtimeHub::onlineUserIds,
+            unreadCountsBySender = dependencies.messaging.repository::countUnreadBySender,
             onUserDeactivated = realtimeHub::disconnectUser,
         ),
         projects = ProjectService(dependencies.projectRepository, dependencies.userRepository, accessPolicy),
