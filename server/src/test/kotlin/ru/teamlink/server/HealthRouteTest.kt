@@ -14,7 +14,7 @@ class HealthRouteTest {
     @Test
     fun `health returns 200 when database is up`() = testApplication {
         application {
-            teamLinkModule(isDatabaseHealthy = { true })
+            teamLinkModule(ServerDependencies(isDatabaseHealthy = { true }))
         }
 
         val response = client.get(ApiPaths.HEALTH)
@@ -27,7 +27,7 @@ class HealthRouteTest {
     @Test
     fun `health returns 503 when database is down`() = testApplication {
         application {
-            teamLinkModule(isDatabaseHealthy = { false })
+            teamLinkModule(ServerDependencies(isDatabaseHealthy = { false }))
         }
 
         val response = client.get(ApiPaths.HEALTH)

@@ -16,6 +16,7 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import ru.teamlink.server.ServerDependencies
 import ru.teamlink.server.teamLinkModule
 import ru.teamlink.shared.api.ApiPaths
 import ru.teamlink.shared.dto.CreateUserRequest
@@ -162,9 +163,11 @@ class AuthRouteTest {
     private fun ApplicationTestBuilder.configureTestApp(repository: InMemoryUserRepository) {
         application {
             teamLinkModule(
-                isDatabaseHealthy = { true },
-                userRepository = repository,
-                passwordHasher = BcryptPasswordHasher(cost = TEST_BCRYPT_COST),
+                ServerDependencies(
+                    isDatabaseHealthy = { true },
+                    userRepository = repository,
+                    passwordHasher = BcryptPasswordHasher(cost = TEST_BCRYPT_COST),
+                ),
             )
         }
     }
