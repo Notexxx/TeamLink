@@ -55,7 +55,14 @@ class TopicsTest {
     fun `invalid drafts and wrong roles cannot modify manager data`() {
         val client = TestApiClient()
         val user = CurrentUser(2, "Исполнитель", Role.EXECUTOR)
-        assertThrows(ProjectFailure::class.java) { client.topics(ClientSession(user, LOCAL, "executor@teamlink.test")) }
+        val member = client.topics(ClientSession(user, LOCAL, "executor@teamlink.test"))
+        val created = runBlocking { member.create(1, draft) }
+        assertEquals(user.id, created.author.id)
+        val change = TopicChange(status = TopicStatus.CLOSED)
+        assertThrows(ProjectFailure::class.java) { runBlocking { member.update(created.id, change) } }
+        assertThrows(ProjectFailure::class.java) { runBlocking { member.create(3, draft) } }
+        val other = runBlocking { client.projects(session).create(CreateProjectRequest("Скрытый", "")) }
+        assertThrows(ProjectFailure::class.java) { runBlocking { member.list(other.id) } }
         val topics = client.topics(session)
         assertNotNull(draft.copy(title = "я".repeat(301)).titleError())
         assertThrows(ProjectFailure::class.java) { runBlocking { topics.create(1, draft.copy(title = " ")) } }

@@ -56,14 +56,28 @@ internal class MyProjectsScreen(
     private val session: ClientSession,
     private val logout: () -> Unit,
 ) : Screen(api) {
+    private var screen by mutableStateOf<TopicScreen?>(null)
+
     @Composable
     override fun Content() {
-        myProjects(session.user.fullName, logout) { api.myProjects(session) }
+        val current = screen
+        if (current != null) {
+            current.Content()
+        } else {
+            myProjects(session.user.fullName, logout, open = { project ->
+                screen = TopicScreen(api, session, project, logout) { screen = null }
+            }) { api.myProjects(session) }
+        }
     }
 }
 
 @Composable
-internal fun myProjects(name: String, logout: () -> Unit, load: suspend () -> List<ProjectDto>) {
+internal fun myProjects(
+    name: String,
+    logout: () -> Unit,
+    open: (ProjectDto) -> Unit = {},
+    load: suspend () -> List<ProjectDto>,
+) {
     var revision by remember { mutableIntStateOf(0) }
     var projects by remember(revision) { mutableStateOf<List<ProjectDto>?>(null) }
     var error by remember(revision) { mutableStateOf<String?>(null) }
@@ -99,7 +113,7 @@ internal fun myProjects(name: String, logout: () -> Unit, load: suspend () -> Li
 
                 rows.isEmpty() -> Text("Вы пока не участвуете в проектах.", Modifier.padding(24.dp))
 
-                else -> projectBrowser(rows, filters)
+                else -> projectBrowser(rows, filters, open)
             }
         }
     }
@@ -112,7 +126,7 @@ private class ProjectFilters {
 }
 
 @Composable
-private fun projectBrowser(rows: List<ProjectDto>, filters: ProjectFilters) {
+private fun projectBrowser(rows: List<ProjectDto>, filters: ProjectFilters, open: (ProjectDto) -> Unit) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val compact = maxWidth < 700.dp
         val visible = rows.filter {
@@ -124,6 +138,11 @@ private fun projectBrowser(rows: List<ProjectDto>, filters: ProjectFilters) {
             Column(width.fillMaxHeight().background(sidebar).padding(18.dp)) {
                 Text("Мои проекты", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                 projectFilters(rows, filters)
+                if (selected != null) {
+                    OutlinedButton(onClick = { open(selected) }, modifier = Modifier.fillMaxWidth()) {
+                        Text("Темы проекта →")
+                    }
+                }
                 if (visible.isEmpty()) {
                     Text(emptyMessage(filters.query, filters.archived))
                 } else {

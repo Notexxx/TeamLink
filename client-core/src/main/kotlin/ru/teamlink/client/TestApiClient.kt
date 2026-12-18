@@ -43,10 +43,8 @@ internal class TestApiClient : DesktopApi {
     override suspend fun currentUser(server: String, token: String): CurrentUser =
         accounts[token] ?: throw LoginFailure(INVALID_LOGIN)
 
-    override fun topics(session: ClientSession): TopicApi {
-        projects(session)
-        return discussions
-    }
+    override fun topics(session: ClientSession): TopicApi =
+        discussions.forUser(session.user) { accounts[session.token] == session.user }
 
     override fun projects(session: ClientSession): ProjectApi {
         val user = accounts[session.token]

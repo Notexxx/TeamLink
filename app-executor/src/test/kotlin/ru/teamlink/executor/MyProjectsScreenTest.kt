@@ -67,7 +67,7 @@ class MyProjectsScreenTest {
     private class View(load: suspend () -> List<ProjectDto>) : AutoCloseable {
         var signedOut = false
         private val scene = ImageComposeScene(WIDTH, HEIGHT) {
-            MaterialTheme { myProjects("Исполнитель", { signedOut = true }, load) }
+            MaterialTheme { myProjects("Исполнитель", { signedOut = true }, load = load) }
         }
         private var time = System.nanoTime()
 
