@@ -21,6 +21,7 @@ import ru.teamlink.server.ServerDependencies
 import ru.teamlink.server.auth.BcryptPasswordHasher
 import ru.teamlink.server.auth.DevUserSeeder
 import ru.teamlink.server.auth.InMemoryUserRepository
+import ru.teamlink.server.notifications.InMemoryNotificationRepository
 import ru.teamlink.server.projects.InMemoryProjectRepository
 import ru.teamlink.server.teamLinkModule
 import ru.teamlink.shared.api.ApiPaths
@@ -241,6 +242,7 @@ class DiscussionRouteTest {
                     userRepository = users,
                     projectRepository = projects,
                     discussions = DiscussionRepositories(categories, topics, comments),
+                    notificationRepository = InMemoryNotificationRepository(),
                     passwordHasher = BcryptPasswordHasher(cost = TEST_BCRYPT_COST),
                 ),
             )

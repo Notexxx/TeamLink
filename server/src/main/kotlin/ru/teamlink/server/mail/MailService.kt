@@ -10,8 +10,13 @@ import ru.teamlink.server.common.ForbiddenException
 import ru.teamlink.server.common.NotFoundException
 import ru.teamlink.server.messaging.RealtimeEvent
 import ru.teamlink.server.messaging.RealtimePublisher
+import ru.teamlink.server.notifications.NoOpNotificationDispatcher
+import ru.teamlink.server.notifications.NotificationDispatcher
+import ru.teamlink.shared.dto.Destination
 import ru.teamlink.shared.dto.Letter
+import ru.teamlink.shared.dto.ResultKind
 import ru.teamlink.shared.dto.SendLetter
+import ru.teamlink.shared.model.NotificationType
 import java.time.Clock
 import java.time.OffsetDateTime
 import java.time.ZoneOffset
@@ -25,6 +30,7 @@ class MailService(
     private val realtimePublisher: RealtimePublisher,
     private val emailSender: EmailSender = NoOpEmailSender,
     private val clock: Clock = Clock.systemUTC(),
+    private val notificationDispatcher: NotificationDispatcher = NoOpNotificationDispatcher,
 ) {
     private val logger = LoggerFactory.getLogger(MailService::class.java)
 
@@ -71,6 +77,12 @@ class MailService(
             ),
         )
 
+        notificationDispatcher.dispatch(
+            recipientIds = recipients.map { it.id },
+            type = NotificationType.MAIL_RECEIVED,
+            text = "Новое письмо от ${sender.fullName}: «${saved.subject}»",
+            target = Destination(ResultKind.MAIL, saved.id),
+        )
         notifyRecipientsRealtime(actor.id, saved.id, recipients)
         notifyRecipientsByEmail(sender, saved, recipients)
         return saved.toDto(actor.id)

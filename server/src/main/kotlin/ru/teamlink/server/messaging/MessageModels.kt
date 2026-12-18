@@ -49,6 +49,7 @@ data class RealtimeEvent(
     val userId: Long? = null,
     val messageId: Long? = null,
     val letterId: Long? = null,
+    val notificationId: Long? = null,
     val peerId: Long? = null,
     val online: Boolean? = null,
 ) {
@@ -56,6 +57,7 @@ data class RealtimeEvent(
         const val MESSAGE_NEW = "message.new"
         const val MESSAGE_READ = "message.read"
         const val MAIL_NEW = "mail.new"
+        const val NOTIFICATION_NEW = "notification.new"
         const val PRESENCE = "presence"
     }
 }

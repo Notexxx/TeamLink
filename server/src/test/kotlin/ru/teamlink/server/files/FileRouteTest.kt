@@ -32,6 +32,7 @@ import ru.teamlink.server.auth.NewUserData
 import ru.teamlink.server.discussions.InMemoryCategoryRepository
 import ru.teamlink.server.discussions.InMemoryCommentRepository
 import ru.teamlink.server.discussions.InMemoryTopicRepository
+import ru.teamlink.server.notifications.InMemoryNotificationRepository
 import ru.teamlink.server.projects.InMemoryProjectRepository
 import ru.teamlink.server.teamLinkModule
 import ru.teamlink.shared.api.ApiPaths
@@ -208,6 +209,7 @@ class FileRouteTest {
                     projectRepository = projects,
                     discussions = DiscussionRepositories(categories, topics, comments),
                     files = FileDependencies(files, LocalFileStorage(tempDir.resolve("route-uploads"))),
+                    notificationRepository = InMemoryNotificationRepository(),
                     passwordHasher = hasher,
                 ),
             )

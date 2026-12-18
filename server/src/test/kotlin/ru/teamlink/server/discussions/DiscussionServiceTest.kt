@@ -1,5 +1,6 @@
 package ru.teamlink.server.discussions
 
+import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertThrows
@@ -62,7 +63,7 @@ class DiscussionServiceTest {
     }
 
     @Test
-    fun `member creates topic, filters list, and owner updates status and category`() {
+    fun `member creates topic, filters list, and owner updates status and category`() = runBlocking {
         val env = TestEnv()
         val otherProject = env.projectRepo.create(NewProjectData("Чужой", "", env.owner.id))
         val foreignCategory = env.categories.createCategory(
@@ -72,10 +73,14 @@ class DiscussionServiceTest {
         )
 
         assertThrows(BadRequestException::class.java) {
-            env.topics.createTopic(env.executor, env.projectId, TopicDraft("Тема", "Описание", foreignCategory.id))
+            runBlocking {
+                env.topics.createTopic(env.executor, env.projectId, TopicDraft("Тема", "Описание", foreignCategory.id))
+            }
         }
         assertThrows(BadRequestException::class.java) {
-            env.topics.createTopic(env.executor, env.projectId, TopicDraft("   ", "Описание", 1L))
+            runBlocking {
+                env.topics.createTopic(env.executor, env.projectId, TopicDraft("   ", "Описание", 1L))
+            }
         }
 
         val created = env.topics.createTopic(env.executor, env.projectId, TopicDraft("  Макет  ", "Текст", 1L))
@@ -84,7 +89,9 @@ class DiscussionServiceTest {
         assertEquals(env.executor.id, created.author.id)
 
         assertThrows(ForbiddenException::class.java) {
-            env.topics.updateTopic(env.executor, created.id, TopicChange(status = TopicStatus.CLOSED))
+            runBlocking {
+                env.topics.updateTopic(env.executor, created.id, TopicChange(status = TopicStatus.CLOSED))
+            }
         }
 
         val unchanged = env.topics.updateTopic(env.owner, created.id, TopicChange())
@@ -107,18 +114,22 @@ class DiscussionServiceTest {
     }
 
     @Test
-    fun `comments enforce author edit rights, attachment ownership, and topic activity`() {
+    fun `comments enforce author edit rights, attachment ownership, and topic activity`() = runBlocking {
         val env = TestEnv()
         val topic = env.topics.createTopic(env.owner, env.projectId, TopicDraft("Обсуждение", "Старт", 1L))
         val ownFile = env.commentRepo.seedPendingAttachment(env.executor.id, "план.pdf", SAMPLE_FILE_SIZE)
         val foreignFile = env.commentRepo.seedPendingAttachment(env.owner.id, "чужой.txt", SAMPLE_FILE_SIZE)
 
         assertThrows(BadRequestException::class.java) {
-            env.comments.addComment(env.executor, topic.id, AddComment("С чужим файлом", listOf(foreignFile.id)))
+            runBlocking {
+                env.comments.addComment(env.executor, topic.id, AddComment("С чужим файлом", listOf(foreignFile.id)))
+            }
         }
         assertThrows(BadRequestException::class.java) {
             val tooMany = (1L..(FILE_LIMIT + 1)).toList()
-            env.comments.addComment(env.executor, topic.id, AddComment("Много файлов", tooMany))
+            runBlocking {
+                env.comments.addComment(env.executor, topic.id, AddComment("Много файлов", tooMany))
+            }
         }
 
         env.clock.advance(Duration.ofMinutes(FIVE_MINUTES))
@@ -130,7 +141,9 @@ class DiscussionServiceTest {
         assertTrue(refreshedTopic.lastActivityAt > topic.lastActivityAt)
 
         assertThrows(BadRequestException::class.java) {
-            env.comments.addComment(env.executor, topic.id, AddComment("Повторная привязка", listOf(ownFile.id)))
+            runBlocking {
+                env.comments.addComment(env.executor, topic.id, AddComment("Повторная привязка", listOf(ownFile.id)))
+            }
         }
         assertThrows(ForbiddenException::class.java) {
             env.comments.editComment(env.owner, comment.id, EditComment("Чужое редактирование"))
@@ -144,14 +157,14 @@ class DiscussionServiceTest {
     }
 
     @Test
-    fun `closed topic, archived project, and removed member block writes`() {
+    fun `closed topic, archived project, and removed member block writes`() = runBlocking {
         val env = TestEnv()
         val topic = env.topics.createTopic(env.owner, env.projectId, TopicDraft("Задача", "Детали", 1L))
         val comment = env.comments.addComment(env.executor, topic.id, AddComment("Первый ответ", emptyList()))
 
         env.topics.updateTopic(env.owner, topic.id, TopicChange(status = TopicStatus.CLOSED))
         assertThrows(BadRequestException::class.java) {
-            env.comments.addComment(env.executor, topic.id, AddComment("В закрытую", emptyList()))
+            runBlocking { env.comments.addComment(env.executor, topic.id, AddComment("В закрытую", emptyList())) }
         }
         assertThrows(BadRequestException::class.java) {
             env.comments.editComment(env.executor, comment.id, EditComment("Правка в закрытой"))
@@ -171,13 +184,13 @@ class DiscussionServiceTest {
             env.categories.createCategory(env.owner, env.projectId, CategoryChange("Архивная", "#112233"))
         }
         assertThrows(BadRequestException::class.java) {
-            env.topics.createTopic(env.owner, env.projectId, TopicDraft("В архиве", "", 1L))
+            runBlocking { env.topics.createTopic(env.owner, env.projectId, TopicDraft("В архиве", "", 1L)) }
         }
         assertThrows(BadRequestException::class.java) {
-            env.topics.updateTopic(env.owner, topic.id, TopicChange(title = "В архиве"))
+            runBlocking { env.topics.updateTopic(env.owner, topic.id, TopicChange(title = "В архиве")) }
         }
         assertThrows(BadRequestException::class.java) {
-            env.comments.addComment(env.owner, topic.id, AddComment("В архиве", emptyList()))
+            runBlocking { env.comments.addComment(env.owner, topic.id, AddComment("В архиве", emptyList())) }
         }
         assertEquals(1, env.comments.listComments(env.owner, topic.id).size)
     }

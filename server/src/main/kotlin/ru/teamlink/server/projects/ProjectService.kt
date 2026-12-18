@@ -6,12 +6,17 @@ import ru.teamlink.server.auth.UserRepository
 import ru.teamlink.server.common.BadRequestException
 import ru.teamlink.server.common.ConflictException
 import ru.teamlink.server.common.NotFoundException
+import ru.teamlink.server.notifications.NoOpNotificationDispatcher
+import ru.teamlink.server.notifications.NotificationDispatcher
 import ru.teamlink.shared.dto.CreateProjectRequest
 import ru.teamlink.shared.dto.DUPLICATE_PROJECT
+import ru.teamlink.shared.dto.Destination
 import ru.teamlink.shared.dto.PROJECT_NAME_LIMIT
 import ru.teamlink.shared.dto.ProjectDto
 import ru.teamlink.shared.dto.ProjectMemberDto
+import ru.teamlink.shared.dto.ResultKind
 import ru.teamlink.shared.dto.UpdateProjectRequest
+import ru.teamlink.shared.model.NotificationType
 import ru.teamlink.shared.model.Role
 
 /**
@@ -21,6 +26,7 @@ class ProjectService(
     private val projectRepository: ProjectRepository,
     private val userRepository: UserRepository,
     private val accessPolicy: AccessPolicy,
+    private val notificationDispatcher: NotificationDispatcher = NoOpNotificationDispatcher,
 ) {
     /**
      * Возвращает список проектов, доступных текущему пользователю (`GET /api/v1/projects`).
@@ -88,7 +94,7 @@ class ProjectService(
      * Добавляет сотрудника в проект или повторно активирует исключённого
      * (`POST /api/v1/projects/{id}/members/{user_id}`, ВИ-2).
      */
-    fun addMember(actor: AuthenticatedUser, projectId: Long, targetUserId: Long): ProjectMemberDto {
+    suspend fun addMember(actor: AuthenticatedUser, projectId: Long, targetUserId: Long): ProjectMemberDto {
         val project = requireProject(projectId)
 
         accessPolicy.requireProjectOwner(actor, project.ownerId)
@@ -98,7 +104,17 @@ class ProjectService(
         if (!targetUser.isActive) {
             throw BadRequestException("Нельзя добавить деактивированного пользователя в проект.")
         }
-        return projectRepository.addMember(projectId, targetUserId).toProjectMemberDto()
+        val alreadyActive = projectRepository.isActiveMember(projectId, targetUserId)
+        val added = projectRepository.addMember(projectId, targetUserId)
+        if (!alreadyActive && targetUserId != actor.id) {
+            notificationDispatcher.dispatch(
+                recipientIds = listOf(targetUserId),
+                type = NotificationType.PROJECT_ASSIGNED,
+                text = "Вас добавили в проект «${project.name}»",
+                target = Destination(ResultKind.PROJECT, project.id, projectId = project.id),
+            )
+        }
+        return added.toProjectMemberDto()
     }
 
     /**
