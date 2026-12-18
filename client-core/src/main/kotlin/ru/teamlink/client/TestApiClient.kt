@@ -37,6 +37,7 @@ internal class TestApiClient : DesktopApi {
     }
 
     private val letters = TestMail()
+    override val search: SearchApi = TestSearch(this)
 
     override fun mail(session: ClientSession): MailApi = letters.mailbox(session.user, chat(session))
 

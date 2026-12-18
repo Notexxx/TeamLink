@@ -42,7 +42,9 @@ internal class MailState(
     }
 
     fun openLetter(id: Long) = run {
+        mailbox.select(mailbox.folder)
         val item = api.letter(id)
+        contacts = directory.contacts()
         mailbox.show(item, session.user.id)
         inbox = inbox.map { if (it.id == id) item else it }
     }

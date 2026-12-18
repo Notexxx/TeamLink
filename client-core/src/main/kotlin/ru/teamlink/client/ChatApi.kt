@@ -26,6 +26,7 @@ internal interface DesktopApi : ApiClient {
     val profile: ProfileApi
     fun mail(session: ClientSession): MailApi
     fun chat(session: ClientSession): ChatApi
+    val search: SearchApi
 }
 
 internal const val HISTORY_PAGE = 50

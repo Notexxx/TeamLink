@@ -18,8 +18,8 @@ internal class ChatHistory(private val api: ChatApi, private val me: Long, priva
     var loaded by mutableStateOf(false)
         private set
 
-    suspend fun refresh() = lock.withLock {
-        val anchor = if (loaded) messages.lastOrNull()?.id ?: 0L else null
+    suspend fun refresh(target: Long? = null) = lock.withLock {
+        val anchor = if (loaded) messages.lastOrNull()?.id ?: 0L else target
         var page = fetch(null)
         val fresh = page.toMutableList()
         while (anchor != null && page.size == HISTORY_PAGE && page.first().id > anchor) {
