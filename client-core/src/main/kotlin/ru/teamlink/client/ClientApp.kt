@@ -18,6 +18,19 @@ abstract class ClientApp(private val title: String, private val primary: Color) 
 
     protected open fun workspace(api: ApiClient, session: ClientSession, logout: () -> Unit): Screen? = null
 
+    @Composable
+    private fun signedIn(api: DesktopApi, current: AuthState.SignedIn, logout: () -> Unit) {
+        if (current.user.mustChangePassword) {
+            profilePanel(api.profile, current.session, logout)
+            return
+        }
+        val shared = remember(current) { SharedLayout(api, current.session, logout) }
+        val screen = remember(current) { workspace(api, current.session, logout) }
+        shared.layout {
+            if (screen == null) AccountPanel(title, current.user, logout) else screen.Content()
+        }
+    }
+
     fun run() {
         val testMode = System.getenv("TEAMLINK_AUTH_MOCK") == "true"
         val api: DesktopApi = if (testMode) TestApiClient() else KtorApiClient()
@@ -35,15 +48,7 @@ abstract class ClientApp(private val title: String, private val primary: Color) 
                         val state by auth.status.collectAsState()
                         when (val current = state) {
                             is AuthState.SignedIn -> {
-                                val screen = remember(current) { workspace(api, current.session, auth::logout) }
-                                val shared = remember(current) { SharedLayout(api, current.session, auth::logout) }
-                                shared.layout {
-                                    if (screen == null) {
-                                        AccountPanel(title, current.user, auth::logout)
-                                    } else {
-                                        screen.Content()
-                                    }
-                                }
+                                signedIn(api, current, auth::logout)
                             }
 
                             else -> login.Content()

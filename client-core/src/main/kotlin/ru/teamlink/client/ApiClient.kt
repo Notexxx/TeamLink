@@ -90,6 +90,8 @@ internal class KtorApiClient : DesktopApi {
 
     override fun close() = http.close()
 
+    override val profile: ProfileApi = KtorProfile(http)
+
     private companion object {
         const val LOGIN_TIMEOUT_MS = 15_000L
     }
@@ -107,7 +109,7 @@ private suspend fun HttpResponse.healthStatus(): ConnectionStatus {
     }
 }
 
-private fun origin(input: String): String {
+internal fun origin(input: String): String {
     val uri = runCatching { URI(input.trim()) }.getOrNull()
     if (uri == null || !uri.isServerOrigin() || !uri.isSecureOrLocal()) {
         throw LoginFailure(ConnectionStatus.ADDRESS.message)

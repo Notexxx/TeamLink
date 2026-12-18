@@ -1,6 +1,7 @@
 package ru.teamlink.client
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,6 +14,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
@@ -65,7 +67,10 @@ internal class SharedLayout(
         val scope = rememberCoroutineScope()
         val mail = remember { MailState(client, session, scope, logout) }
         Column(Modifier.fillMaxSize()) {
-            Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 Panel.entries.forEach { tab ->
                     FilterChip(page == tab, { page = tab }, { Text(tab.label) }, enabled = !sending && !mail.busy)
                 }
@@ -74,6 +79,7 @@ internal class SharedLayout(
                 when (page) {
                     Panel.CHAT -> Content()
                     Panel.MAIL -> mailPage(mail)
+                    Panel.PROFILE -> profilePanel(client.profile, session, logout)
                     Panel.WORKSPACE -> workspace()
                 }
             }
@@ -241,6 +247,7 @@ private enum class Panel(val label: String) {
     WORKSPACE("Рабочая область"),
     CHAT("Сообщения"),
     MAIL("Почта"),
+    PROFILE("Профиль"),
 }
 
 private const val MESSAGE_LINES = 5
