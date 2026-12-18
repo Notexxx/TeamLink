@@ -1,11 +1,14 @@
 package ru.teamlink.client
 
 import ru.teamlink.shared.dto.CurrentUser
+import ru.teamlink.shared.dto.Destination
 import ru.teamlink.shared.dto.Letter
+import ru.teamlink.shared.dto.ResultKind
 import ru.teamlink.shared.dto.TopicAuthor
+import ru.teamlink.shared.model.NotificationType
 import kotlin.time.Clock
 
-internal class TestMail {
+internal class TestMail(private val feed: TestNotices) {
     private val rows = mutableListOf<Letter>()
     private val opened = mutableSetOf<Pair<Long, Long>>()
     private val files = TestFiles()
@@ -49,6 +52,8 @@ internal class TestMail {
                 request.fileIds.map(files::metadata),
             )
             rows.add(0, row)
+            val target = Destination(ResultKind.MAIL, row.id)
+            recipients.forEach { feed.emit(it.id, NotificationType.MAIL_RECEIVED, "Письмо «${row.subject}»", target) }
             return row.copy(read = true)
         }
     }

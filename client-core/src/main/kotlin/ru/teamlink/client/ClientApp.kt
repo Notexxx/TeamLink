@@ -3,6 +3,7 @@ package ru.teamlink.client
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -38,17 +39,22 @@ abstract class ClientApp(private val title: String, private val primary: Color) 
             val address = if (testMode) null else ServerAddress.forUser()
             val auth = AuthStore(api, requiredRoles(), address)
             application {
+                val windowState = rememberWindowState(width = 960.dp, height = 720.dp)
+                val tray = remember { MinimizedWindow(title) { windowState.isMinimized = false } }
                 Window(
                     onCloseRequest = ::exitApplication,
                     title = title,
-                    state = rememberWindowState(width = 960.dp, height = 720.dp),
+                    state = windowState,
                 ) {
                     MaterialTheme(colorScheme = lightColorScheme(primary = primary, surface = Color.White)) {
                         val login = remember { LoginScreen(api, auth, title, testMode) }
                         val state by auth.status.collectAsState()
                         when (val current = state) {
                             is AuthState.SignedIn -> {
-                                signedIn(api, current, auth::logout)
+                                val minimized = tray.takeIf { windowState.isMinimized }
+                                CompositionLocalProvider(localMinimizedWindow provides minimized) {
+                                    signedIn(api, current, auth::logout)
+                                }
                             }
 
                             else -> login.Content()

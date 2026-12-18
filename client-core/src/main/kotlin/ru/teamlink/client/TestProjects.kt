@@ -2,15 +2,18 @@ package ru.teamlink.client
 
 import ru.teamlink.shared.dto.Contact
 import ru.teamlink.shared.dto.CreateProjectRequest
+import ru.teamlink.shared.dto.Destination
 import ru.teamlink.shared.dto.ProjectDto
 import ru.teamlink.shared.dto.ProjectMemberDto
+import ru.teamlink.shared.dto.ResultKind
 import ru.teamlink.shared.dto.UpdateProjectRequest
 import ru.teamlink.shared.dto.projectNameError
+import ru.teamlink.shared.model.NotificationType
 import kotlin.time.Clock
 import kotlin.time.Instant
 
 // Тестовая учётная запись менеджера из TestApiClient. Состояние живёт до закрытия клиента.
-internal class TestProjects(private val contacts: () -> List<Contact>) : ProjectApi {
+internal class TestProjects(private val feed: TestNotices, private val contacts: () -> List<Contact>) : ProjectApi {
     private val projects = mutableListOf(
         ProjectDto(1, 1, "Сайт клиента", "Запуск новой главной страницы и личного кабинета.", false, 6, 4),
         ProjectDto(2, 1, "Мобильное приложение", "Подготовка первой версии для Android.", false, 4, 2),
@@ -44,6 +47,12 @@ internal class TestProjects(private val contacts: () -> List<Contact>) : Project
         }
         teams[projectId] = next
         projects[projects.indexOf(project)] = project.copy(memberCount = next.size)
+        if (next.size > current.size) {
+            val target = Destination(ResultKind.PROJECT, projectId, projectId)
+            feed.emit(userId, NotificationType.PROJECT_ASSIGNED, "Доступ к проекту «${project.name}»", target)
+        } else if (!add) {
+            feed.revoke(userId, projectId)
+        }
     }
 
     suspend fun transfer(id: Long, ownerId: Long) {
@@ -60,6 +69,8 @@ internal class TestProjects(private val contacts: () -> List<Contact>) : Project
         val team = (members(id) + joined).distinctBy { it.userId }
         teams[id] = team
         projects[projects.indexOf(current)] = current.copy(ownerId = ownerId, memberCount = team.size)
+        val target = Destination(ResultKind.PROJECT, id, id)
+        feed.emit(ownerId, NotificationType.PROJECT_ASSIGNED, "Вам передан проект «${current.name}»", target)
     }
 
     fun ownedBy(id: Long, valid: () -> Boolean): ProjectApi = object : ProjectApi by this {

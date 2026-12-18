@@ -15,7 +15,7 @@ internal class TestComments {
     fun forUser(
         user: CurrentUser,
         access: suspend (Long, Boolean) -> Topic,
-        touch: (Long) -> Unit,
+        touch: suspend (Long, Long) -> Unit,
     ): CommentApi = object : CommentApi {
         override val attachments = files.access { fileId ->
             val owner = rows.entries.find { (_, comments) ->
@@ -47,7 +47,7 @@ internal class TestComments {
                 files = attached,
             )
             rows[topicId] = rows[topicId].orEmpty() + row
-            touch(topicId)
+            touch(topicId, row.id)
             return row
         }
 
@@ -60,7 +60,7 @@ internal class TestComments {
             if (old.author.id != user.id) throw ProjectFailure("Можно изменять только свои комментарии.")
             val row = old.copy(body = body.trim(), editedAt = Clock.System.now())
             rows[topicId] = comments.map { if (it.id == id) row else it }
-            touch(topicId)
+            touch(topicId, row.id)
             return row
         }
 

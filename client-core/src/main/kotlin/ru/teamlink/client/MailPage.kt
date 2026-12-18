@@ -125,7 +125,7 @@ private fun savedLetters(hub: MailState) {
             val names = hub.contacts.filter { it.id in draft.recipients }.joinToString { it.fullName }
             val files = if (draft.files.isEmpty()) "" else " · Файлов ${draft.files.size}"
             val subtitle = names.ifBlank { "Без получателей" } + files
-            entry(draft.subject.ifBlank { "Без темы" }, subtitle, box.editor == item) {
+            mailEntry(draft.subject.ifBlank { "Без темы" }, subtitle, box.editor == item) {
                 if (!hub.busy) box.resume(item)
             }
         }
@@ -136,7 +136,7 @@ private fun savedLetters(hub: MailState) {
 private fun letterRow(row: Letter, sent: Boolean, selected: Boolean, open: () -> Unit) {
     val person = if (sent) row.recipients.joinToString { it.fullName } else row.sender.fullName
     val prefix = if (!sent && !row.read) "●  " else ""
-    entry(
+    mailEntry(
         prefix + row.subject,
         "$person · ${messageTime(row.sentAt)}",
         selected,
@@ -169,7 +169,7 @@ private fun showLetter(hub: MailState, item: Letter, reply: (MailDraft) -> Unit)
 }
 
 @Composable
-private fun entry(title: String, subtitle: String, selected: Boolean, click: () -> Unit) {
+internal fun mailEntry(title: String, subtitle: String, selected: Boolean, click: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     Surface(
         onClick = click,

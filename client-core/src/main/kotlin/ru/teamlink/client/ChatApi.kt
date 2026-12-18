@@ -24,6 +24,7 @@ import java.io.IOException
 
 internal interface DesktopApi : ApiClient {
     val profile: ProfileApi
+    val notices: NoticeApi
     fun mail(session: ClientSession): MailApi
     fun chat(session: ClientSession): ChatApi
     val search: SearchApi

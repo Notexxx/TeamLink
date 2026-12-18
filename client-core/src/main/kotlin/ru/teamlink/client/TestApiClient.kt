@@ -8,14 +8,15 @@ import ru.teamlink.shared.model.Role
 
 // Тестовые данные изолированы от сервера и включаются только через TEAMLINK_AUTH_MOCK=true.
 internal class TestApiClient : DesktopApi {
-    private val messages = TestMessages { accounts.contacts() }
+    override val notices = TestNotices { accounts.canWork(it) }
+    private val messages = TestMessages(notices) { accounts.contacts() }
 
     override fun chat(session: ClientSession): ChatApi = messages.dialog(session.user) {
         accounts.canWork(session)
     }
 
-    private val projects = TestProjects { accounts.contacts() }
-    private val discussions = TestTopics(projects)
+    private val projects = TestProjects(notices) { accounts.contacts() }
+    private val discussions = TestTopics(projects, notices)
     private val accounts = mapOf(
         "manager@teamlink.test" to CurrentUser(1, "Менеджер", Role.MANAGER),
         "executor@teamlink.test" to CurrentUser(2, "Исполнитель", Role.EXECUTOR),
@@ -36,7 +37,7 @@ internal class TestApiClient : DesktopApi {
         return accounts.login(normalized)
     }
 
-    private val letters = TestMail()
+    private val letters = TestMail(notices)
     override val search: SearchApi = TestSearch(this)
 
     override fun mail(session: ClientSession): MailApi = letters.mailbox(session.user, chat(session))

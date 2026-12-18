@@ -1,19 +1,20 @@
 package ru.teamlink.client
 
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
 import ru.teamlink.shared.dto.Contact
 import ru.teamlink.shared.dto.CurrentUser
+import ru.teamlink.shared.dto.Destination
 import ru.teamlink.shared.dto.Message
 import ru.teamlink.shared.dto.OutgoingMessage
+import ru.teamlink.shared.dto.ResultKind
+import ru.teamlink.shared.model.NotificationType
 import kotlin.time.Clock
 
-internal class TestMessages(private val people: () -> List<Contact>) {
+internal class TestMessages(private val feed: TestNotices, private val people: () -> List<Contact>) {
     private val saved = mutableMapOf<Pair<Long, String>, Message>()
-    private val version = MutableStateFlow(0)
 
     fun dialog(user: CurrentUser, valid: () -> Boolean): ChatApi = object : ChatApi {
-        override val events = version.map { LiveEvent.Refresh }
+        override val events = feed.revision.map { LiveEvent.Refresh }
 
         override suspend fun contacts(): List<Contact> {
             if (!valid()) throw ChatFailure("Войдите заново.", expired = true)
@@ -34,7 +35,9 @@ internal class TestMessages(private val people: () -> List<Contact>) {
             val id = saved.size + 1L
             val row = Message(id, user.id, message.recipientId, message.body, Clock.System.now())
             saved[key] = row
-            version.value++
+            val target = Destination(ResultKind.MESSAGE, id, peerId = user.id)
+            val label = "Сообщение от ${user.fullName}"
+            feed.emit(message.recipientId, NotificationType.MESSAGE_RECEIVED, label, target)
             return row
         }
 
