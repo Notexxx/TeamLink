@@ -40,6 +40,7 @@ import kotlinx.coroutines.launch
 import ru.teamlink.shared.dto.Contact
 import ru.teamlink.shared.dto.Destination
 import ru.teamlink.shared.dto.Message
+import ru.teamlink.shared.dto.ProjectDto
 import ru.teamlink.shared.dto.ResultKind
 import java.io.IOException
 import java.time.ZoneId
@@ -50,6 +51,7 @@ import kotlin.time.toJavaInstant
 internal class SharedLayout(
     api: DesktopApi,
     private val session: ClientSession,
+    private val projects: ProjectNavigator?,
     private val logout: () -> Unit,
 ) : Screen(api) {
     private val chat = api.chat(session)
@@ -69,7 +71,7 @@ internal class SharedLayout(
     internal fun layout(workspace: @Composable () -> Unit) {
         val scope = rememberCoroutineScope()
         val mail = remember { MailState(client, session, scope, logout) }
-        val search = remember { SearchHub(client, session, logout) { route(it, mail) } }
+        val search = remember { SearchHub(client, session, logout, ::openProject) { route(it, mail) } }
         val notices = remember { NoticeState(client.notices, session, scope, logout, search::open) }
         desktopAlerts(notices)
         observe(notices, mail)
@@ -117,6 +119,12 @@ internal class SharedLayout(
                 }
             }
         }
+    }
+
+    private fun openProject(project: ProjectDto) {
+        val navigator = projects ?: throw ProjectFailure("Откройте этот проект в TeamLink Workspace.")
+        navigator.openProject(project)
+        page = Panel.WORKSPACE
     }
 
     private fun route(target: Destination, mail: MailState) {
