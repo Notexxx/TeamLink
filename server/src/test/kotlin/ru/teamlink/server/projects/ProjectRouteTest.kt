@@ -17,11 +17,13 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import ru.teamlink.server.MessagingDependencies
 import ru.teamlink.server.ServerDependencies
 import ru.teamlink.server.auth.BcryptPasswordHasher
 import ru.teamlink.server.auth.DevUserSeeder
 import ru.teamlink.server.auth.InMemoryUserRepository
 import ru.teamlink.server.auth.UpdateUserData
+import ru.teamlink.server.messaging.InMemoryMessageRepository
 import ru.teamlink.server.teamLinkModule
 import ru.teamlink.shared.api.ApiPaths
 import ru.teamlink.shared.dto.Contact
@@ -195,6 +197,7 @@ class ProjectRouteTest {
                     isDatabaseHealthy = { true },
                     userRepository = userRepository,
                     projectRepository = projectRepository,
+                    messaging = MessagingDependencies(repository = InMemoryMessageRepository()),
                     passwordHasher = BcryptPasswordHasher(cost = TEST_BCRYPT_COST),
                 ),
             )
