@@ -58,4 +58,31 @@ class AccessPolicyTest {
         assertDoesNotThrow { policy.requireActiveAccount(activeUser) }
         assertThrows(ForbiddenException::class.java) { policy.requireActiveAccount(deactivatedUser) }
     }
+
+    @Test
+    fun `requireProjectOwner allows owner and ADMIN and rejects others`() {
+        val admin = AuthenticatedUser(1L, "admin@teamlink.test", Role.ADMIN)
+        val owner = AuthenticatedUser(2L, "owner@teamlink.test", Role.MANAGER)
+        val otherManager = AuthenticatedUser(3L, "other@teamlink.test", Role.MANAGER)
+        val executor = AuthenticatedUser(4L, "executor@teamlink.test", Role.EXECUTOR)
+
+        assertDoesNotThrow { policy.requireProjectOwner(owner, ownerId = 2L) }
+        assertDoesNotThrow { policy.requireProjectOwner(admin, ownerId = 2L) }
+        assertThrows(ForbiddenException::class.java) { policy.requireProjectOwner(otherManager, ownerId = 2L) }
+        assertThrows(ForbiddenException::class.java) { policy.requireProjectOwner(executor, ownerId = 2L) }
+    }
+
+    @Test
+    fun `requireProjectMember allows ADMIN, owner, and active member only`() {
+        val admin = AuthenticatedUser(1L, "admin@teamlink.test", Role.ADMIN)
+        val owner = AuthenticatedUser(2L, "owner@teamlink.test", Role.MANAGER)
+        val executor = AuthenticatedUser(4L, "executor@teamlink.test", Role.EXECUTOR)
+
+        assertDoesNotThrow { policy.requireProjectMember(admin, ownerId = 2L, isActiveMember = false) }
+        assertDoesNotThrow { policy.requireProjectMember(owner, ownerId = 2L, isActiveMember = false) }
+        assertDoesNotThrow { policy.requireProjectMember(executor, ownerId = 2L, isActiveMember = true) }
+        assertThrows(ForbiddenException::class.java) {
+            policy.requireProjectMember(executor, ownerId = 2L, isActiveMember = false)
+        }
+    }
 }
