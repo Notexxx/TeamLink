@@ -1,4 +1,4 @@
-package ru.teamlink.manager
+package ru.teamlink.client
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -33,7 +33,7 @@ import kotlin.time.Instant
 import kotlin.time.toJavaInstant
 
 @Composable
-internal fun topicForm(
+fun topicForm(
     topic: Topic?,
     categories: List<TopicCategory>,
     busy: Boolean,
@@ -88,7 +88,7 @@ internal fun topicForm(
 }
 
 @Composable
-internal fun filterChoice(
+fun filterChoice(
     label: String,
     items: List<Pair<Long, String>>,
     selected: Long?,
@@ -124,6 +124,6 @@ private fun <T> choice(
     }
 }
 
-internal fun timeLabel(time: Instant): String = dateTime.format(time.toJavaInstant())
+fun timeLabel(time: Instant): String = dateTime.format(time.toJavaInstant())
 
 private val dateTime = DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm").withZone(ZoneId.systemDefault())

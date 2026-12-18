@@ -1,5 +1,6 @@
 package ru.teamlink.client
 
+import ru.teamlink.shared.dto.CurrentUser
 import ru.teamlink.shared.dto.ProjectDto
 import ru.teamlink.shared.dto.Topic
 import ru.teamlink.shared.dto.TopicAuthor
@@ -10,7 +11,7 @@ import ru.teamlink.shared.model.TopicStatus
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.minutes
 
-internal class TestTopics(private val projects: TestProjects) : TopicApi {
+internal class TestTopics(private val projects: TestProjects) {
     private val categories = listOf(
         TopicCategory(1, "Задача", "#2456A6"),
         TopicCategory(2, "Ошибка в системе", "#C0392B"),
@@ -21,14 +22,47 @@ internal class TestTopics(private val projects: TestProjects) : TopicApi {
     private var nextId = 1L
     private val manager = TopicAuthor(1, "Менеджер")
 
-    override suspend fun categories(projectId: Long): List<TopicCategory> {
+    fun forUser(user: CurrentUser, valid: () -> Boolean): TopicApi = object : TopicApi {
+        private suspend fun checkAccess(id: Long) {
+            if (!valid()) throw ProjectFailure("Войдите заново.", expired = true)
+            if (projects.members(id).none { it.userId == user.id }) throw ProjectFailure("Проект недоступен.")
+        }
+
+        override suspend fun categories(projectId: Long): List<TopicCategory> {
+            checkAccess(projectId)
+            return this@TestTopics.categories(projectId)
+        }
+
+        override suspend fun list(projectId: Long): List<Topic> {
+            checkAccess(projectId)
+            return this@TestTopics.list(projectId)
+        }
+
+        override suspend fun create(projectId: Long, draft: TopicDraft): Topic {
+            checkAccess(projectId)
+            return this@TestTopics.create(projectId, draft, TopicAuthor(user.id, user.fullName))
+        }
+
+        override suspend fun update(topicId: Long, change: TopicChange): Topic {
+            val id = projectForTopic(topicId)
+            checkAccess(id)
+            if (project(id).ownerId != user.id) throw ProjectFailure("Изменить тему может только владелец проекта.")
+            return this@TestTopics.update(topicId, change)
+        }
+    }
+
+    private fun projectForTopic(topicId: Long) =
+        byProject.entries.find { entry -> entry.value.any { it.id == topicId } }?.key
+            ?: throw ProjectFailure("Тема не найдена.")
+
+    private suspend fun categories(projectId: Long): List<TopicCategory> {
         project(projectId)
         return categories
     }
 
-    override suspend fun list(projectId: Long) = rows(project(projectId)).toList()
+    private suspend fun list(projectId: Long) = rows(project(projectId)).toList()
 
-    override suspend fun create(projectId: Long, draft: TopicDraft): Topic {
+    private suspend fun create(projectId: Long, draft: TopicDraft, author: TopicAuthor): Topic {
         val project = project(projectId)
         validate(project, draft)
         val rows = rows(project)
@@ -37,7 +71,7 @@ internal class TestTopics(private val projects: TestProjects) : TopicApi {
             draft.categoryId,
             draft.title.trim(),
             draft.body,
-            manager,
+            author,
             TopicStatus.OPEN,
             Clock.System.now(),
         )
@@ -46,9 +80,9 @@ internal class TestTopics(private val projects: TestProjects) : TopicApi {
         return created
     }
 
-    override suspend fun update(topicId: Long, change: TopicChange): Topic {
-        val (projectId, rows) = byProject.entries.find { entry -> entry.value.any { it.id == topicId } }
-            ?: throw ProjectFailure("Тема не найдена.")
+    private suspend fun update(topicId: Long, change: TopicChange): Topic {
+        val projectId = projectForTopic(topicId)
+        val rows = byProject.getValue(projectId)
         val index = rows.indexOfFirst { it.id == topicId }
         val old = rows[index]
         val edited = old.copy(

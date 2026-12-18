@@ -34,10 +34,8 @@ internal class TestApiClient : DesktopApi {
     override suspend fun currentUser(server: String, token: String): CurrentUser =
         accounts[token] ?: throw LoginFailure(INVALID_LOGIN)
 
-    override fun topics(session: ClientSession): TopicApi {
-        projects(session)
-        return discussions
-    }
+    override fun topics(session: ClientSession): TopicApi =
+        discussions.forUser(session.user) { accounts[session.token] == session.user }
 
     override fun projects(session: ClientSession): ProjectApi {
         val user = accounts[session.token]
@@ -49,7 +47,7 @@ internal class TestApiClient : DesktopApi {
         if (accounts[session.token] != session.user) throw ProjectFailure("Войдите заново.", expired = true)
         val assigned = if (session.user.role == Role.EXECUTOR) executorComments else emptyMap()
         return projects.list()
-            .filter { it.ownerId == session.user.id || it.id in assigned }
+            .filter { project -> projects.members(project.id).any { it.userId == session.user.id } }
             .map { it.copy(unreadCommentCount = assigned[it.id] ?: 0) }
     }
 
