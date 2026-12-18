@@ -25,6 +25,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -39,6 +40,7 @@ import ru.teamlink.shared.dto.Message
 import java.io.IOException
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import kotlin.time.Instant
 import kotlin.time.toJavaInstant
 
 internal class SharedLayout(
@@ -50,7 +52,8 @@ internal class SharedLayout(
     private val drafts = mutableMapOf<Long, ChatDraft>()
     private var contacts by mutableStateOf(emptyList<Contact>())
     private var peer by mutableStateOf<Long?>(null)
-    private var open by mutableStateOf(false)
+    private val client = api
+    private var page by mutableStateOf(Panel.WORKSPACE)
     private var query by mutableStateOf("")
     private var retry by mutableStateOf<Int?>(null)
     private var error by mutableStateOf<String?>(null)
@@ -59,13 +62,20 @@ internal class SharedLayout(
 
     @Composable
     internal fun layout(workspace: @Composable () -> Unit) {
+        val scope = rememberCoroutineScope()
+        val mail = remember { MailState(client, session, scope, logout) }
         Column(Modifier.fillMaxSize()) {
             Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(!open, { open = false }, { Text("Рабочая область") }, enabled = !sending)
-                FilterChip(open, { open = true }, { Text("Сообщения") })
+                Panel.entries.forEach { tab ->
+                    FilterChip(page == tab, { page = tab }, { Text(tab.label) }, enabled = !sending && !mail.busy)
+                }
             }
             Box(Modifier.weight(1f)) {
-                if (open) Content() else workspace()
+                when (page) {
+                    Panel.CHAT -> Content()
+                    Panel.MAIL -> mailPage(mail)
+                    Panel.WORKSPACE -> workspace()
+                }
             }
         }
     }
@@ -222,11 +232,19 @@ private fun bubble(row: Message, own: Boolean) {
         Column(Modifier.widthIn(max = 440.dp).background(color, MaterialTheme.shapes.medium).padding(12.dp)) {
             Text(row.body)
             val receipt = if (own && row.read) "  ·  прочитано" else ""
-            Text(stamp.format(row.sentAt.toJavaInstant()) + receipt, style = MaterialTheme.typography.bodySmall)
+            Text(messageTime(row.sentAt) + receipt, style = MaterialTheme.typography.bodySmall)
         }
     }
+}
+
+private enum class Panel(val label: String) {
+    WORKSPACE("Рабочая область"),
+    CHAT("Сообщения"),
+    MAIL("Почта"),
 }
 
 private const val MESSAGE_LINES = 5
 private val panel = Color(0xFFF3F6FB)
 private val stamp = DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm").withZone(ZoneId.systemDefault())
+
+internal fun messageTime(time: Instant): String = stamp.format(time.toJavaInstant())

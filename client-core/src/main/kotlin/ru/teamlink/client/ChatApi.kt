@@ -23,6 +23,7 @@ import ru.teamlink.shared.dto.OutgoingMessage
 import java.io.IOException
 
 internal interface DesktopApi : ApiClient {
+    fun mail(session: ClientSession): MailApi
     fun chat(session: ClientSession): ChatApi
 }
 

@@ -29,6 +29,10 @@ internal class TestApiClient : DesktopApi {
         return accounts.login(normalized)
     }
 
+    private val letters = TestMail()
+
+    override fun mail(session: ClientSession): MailApi = letters.mailbox(session.user, chat(session))
+
     override fun admin(session: ClientSession): AdminApi = accounts.admin(session, projects)
 
     override suspend fun currentUser(server: String, token: String): CurrentUser =
