@@ -68,18 +68,6 @@ internal class KtorApiClient : DesktopApi {
         ConnectionStatus.INVALID
     }
 
-    private suspend fun HttpResponse.healthStatus(): ConnectionStatus {
-        val health = body<HealthResponse>()
-        return when {
-            status == HttpStatusCode.OK && health == HealthResponse("ok", "up") -> ConnectionStatus.READY
-
-            status == HttpStatusCode.ServiceUnavailable && health == HealthResponse("degraded", "down") ->
-                ConnectionStatus.DATABASE
-
-            else -> ConnectionStatus.INVALID
-        }
-    }
-
     override suspend fun login(server: String, request: LoginRequest): LoginResponse =
         http.post(origin(server) + ApiPaths.LOGIN) {
             contentType(ContentType.Application.Json)
@@ -97,41 +85,53 @@ internal class KtorApiClient : DesktopApi {
 
     override fun close() = http.close()
 
-    private fun origin(input: String): String {
-        val uri = runCatching { URI(input.trim()) }.getOrNull()
-        if (uri == null || !uri.isServerOrigin() || !uri.isSecureOrLocal()) {
-            throw LoginFailure(ConnectionStatus.ADDRESS.message)
-        }
-        return uri.toString().removeSuffix("/")
-    }
-
-    private fun URI.isServerOrigin(): Boolean {
-        val plainHost = host != null && rawUserInfo == null && !rawAuthority.endsWith(':')
-        val validPort = port == -1 || port in 1..MAX_PORT
-        val plainPath = rawPath in setOf("", "/") && rawQuery == null && rawFragment == null
-        return plainHost && plainPath && validPort
-    }
-
-    private fun URI.isSecureOrLocal(): Boolean =
-        scheme == "https" || (scheme == "http" && host in setOf("localhost", "127.0.0.1", "[::1]"))
-
-    private suspend inline fun <reified T> HttpResponse.checkedBody(): T = when (status) {
-        HttpStatusCode.OK -> body<T>()
-
-        HttpStatusCode.BadRequest, HttpStatusCode.Unauthorized, HttpStatusCode.Forbidden ->
-            throw LoginFailure(INVALID_LOGIN)
-
-        HttpStatusCode.Locked, HttpStatusCode.TooManyRequests -> throw LoginFailure("Повторите через 15 минут.")
-
-        HttpStatusCode.NotFound -> throw LoginFailure("Вход на этом сервере пока недоступен.")
-
-        else -> throw LoginFailure("Сервер не смог обработать запрос. Попробуйте позже.")
-    }
-
     private companion object {
-        const val MAX_PORT = 65535
         const val LOGIN_TIMEOUT_MS = 15_000L
     }
 }
 
+private suspend fun HttpResponse.healthStatus(): ConnectionStatus {
+    val health = body<HealthResponse>()
+    return when {
+        status == HttpStatusCode.OK && health == HealthResponse("ok", "up") -> ConnectionStatus.READY
+
+        status == HttpStatusCode.ServiceUnavailable && health == HealthResponse("degraded", "down") ->
+            ConnectionStatus.DATABASE
+
+        else -> ConnectionStatus.INVALID
+    }
+}
+
+private fun origin(input: String): String {
+    val uri = runCatching { URI(input.trim()) }.getOrNull()
+    if (uri == null || !uri.isServerOrigin() || !uri.isSecureOrLocal()) {
+        throw LoginFailure(ConnectionStatus.ADDRESS.message)
+    }
+    return uri.toString().removeSuffix("/")
+}
+
+private fun URI.isServerOrigin(): Boolean {
+    val plainHost = host != null && rawUserInfo == null && !rawAuthority.endsWith(':')
+    val validPort = port == -1 || port in 1..MAX_PORT
+    val plainPath = rawPath in setOf("", "/") && rawQuery == null && rawFragment == null
+    return plainHost && plainPath && validPort
+}
+
+private fun URI.isSecureOrLocal(): Boolean =
+    scheme == "https" || (scheme == "http" && host in setOf("localhost", "127.0.0.1", "[::1]"))
+
+private suspend inline fun <reified T> HttpResponse.checkedBody(): T = when (status) {
+    HttpStatusCode.OK -> body<T>()
+
+    HttpStatusCode.BadRequest, HttpStatusCode.Unauthorized, HttpStatusCode.Forbidden ->
+        throw LoginFailure(INVALID_LOGIN)
+
+    HttpStatusCode.Locked, HttpStatusCode.TooManyRequests -> throw LoginFailure("Повторите через 15 минут.")
+
+    HttpStatusCode.NotFound -> throw LoginFailure("Вход на этом сервере пока недоступен.")
+
+    else -> throw LoginFailure("Сервер не смог обработать запрос. Попробуйте позже.")
+}
+
+private const val MAX_PORT = 65535
 internal const val INVALID_LOGIN = "Неверный e-mail или пароль."
