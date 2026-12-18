@@ -108,7 +108,12 @@ internal class ProjectsScreen(
         val scope = rememberCoroutineScope()
         var showMembers by remember(selected?.id, error) { mutableStateOf(false) }
         if (showMembers && selected != null) {
-            if (!busy) projectMembers(selected, projects, logout) { showMembers = false }
+            if (!busy) {
+                projectMembers(selected, projects, logout) {
+                    showMembers = false
+                    scope.launch { refresh() }
+                }
+            }
             return
         }
         Column(

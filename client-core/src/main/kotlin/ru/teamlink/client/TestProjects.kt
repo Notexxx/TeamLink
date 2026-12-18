@@ -1,5 +1,6 @@
 package ru.teamlink.client
 
+import ru.teamlink.shared.dto.Contact
 import ru.teamlink.shared.dto.CreateProjectRequest
 import ru.teamlink.shared.dto.ProjectDto
 import ru.teamlink.shared.dto.ProjectMemberDto
@@ -9,7 +10,7 @@ import kotlin.time.Clock
 import kotlin.time.Instant
 
 // Тестовая учётная запись менеджера из TestApiClient. Состояние живёт до закрытия клиента.
-internal class TestProjects : ProjectApi {
+internal class TestProjects(private val contacts: () -> List<Contact>) : ProjectApi {
     private val projects = mutableListOf(
         ProjectDto(1, 1, "Сайт клиента", "Запуск новой главной страницы и личного кабинета.", false, 6, 4),
         ProjectDto(2, 1, "Мобильное приложение", "Подготовка первой версии для Android.", false, 4, 2),
@@ -28,18 +29,83 @@ internal class TestProjects : ProjectApi {
 
     override suspend fun list() = projects.toList()
 
+    override suspend fun directory() = contacts()
+
+    override suspend fun setMember(projectId: Long, userId: Long, add: Boolean) {
+        val project = projects.find { it.id == projectId } ?: throw ProjectFailure("Проект не найден.")
+        if (project.isArchived || project.ownerId == userId) throw ProjectFailure("Изменить состав нельзя.")
+        val current = members(projectId)
+        val next = if (add) {
+            val person = contact(userId)
+            val joined = ProjectMemberDto(userId, person.fullName, person.email, Clock.System.now())
+            (current + joined).distinctBy { it.userId }
+        } else {
+            current.filterNot { it.userId == userId }
+        }
+        teams[projectId] = next
+        projects[projects.indexOf(project)] = project.copy(memberCount = next.size)
+    }
+
+    private fun contact(id: Long) =
+        contacts().singleOrNull { it.id == id } ?: throw ProjectFailure("Сотрудник недоступен.")
+
+    fun ownedBy(id: Long, valid: () -> Boolean): ProjectApi = object : ProjectApi by this {
+        private fun verifySession() {
+            if (!valid()) throw ProjectFailure("Войдите заново.", expired = true)
+        }
+
+        private fun verify(projectId: Long) {
+            verifySession()
+            if (projects.none { it.id == projectId && it.ownerId == id }) throw ProjectFailure("Нет доступа.")
+        }
+
+        override suspend fun list(): List<ProjectDto> {
+            verifySession()
+            return projects.filter { it.ownerId == id }
+        }
+
+        override suspend fun directory(): List<Contact> {
+            verifySession()
+            return contacts().filter { it.id != id }
+        }
+
+        override suspend fun create(request: CreateProjectRequest): ProjectDto {
+            verifySession()
+            return createFor(id, request)
+        }
+
+        override suspend fun members(projectId: Long): List<ProjectMemberDto> {
+            verify(projectId)
+            return this@TestProjects.members(projectId)
+        }
+
+        override suspend fun setMember(projectId: Long, userId: Long, add: Boolean) {
+            verify(projectId)
+            this@TestProjects.setMember(projectId, userId, add)
+        }
+
+        override suspend fun update(id: Long, request: UpdateProjectRequest): ProjectDto {
+            verify(id)
+            return this@TestProjects.update(id, request)
+        }
+    }
+
     override suspend fun members(projectId: Long) =
         teams[projectId] ?: throw ProjectFailure("Проект не найден.")
 
-    override suspend fun create(request: CreateProjectRequest): ProjectDto {
-        validateName(request.name, null)
+    override suspend fun create(request: CreateProjectRequest) = createFor(1, request)
+
+    private fun createFor(ownerId: Long, request: CreateProjectRequest): ProjectDto {
+        validateName(request.name, ownerId, null)
         val id = projects.maxOf { it.id } + 1
-        teams[id] = listOf(people.first().copy(joinedAt = Clock.System.now()))
-        return ProjectDto(id, 1, request.name.trim(), request.description, false, 1, 0).also { projects.add(it) }
+        val user = contact(ownerId)
+        teams[id] = listOf(ProjectMemberDto(ownerId, user.fullName, user.email, Clock.System.now()))
+        return ProjectDto(id, ownerId, request.name.trim(), request.description, false, 1, 0).also { projects.add(it) }
     }
 
-    private fun validateName(name: String, id: Long?) {
-        projectNameError(name, projects, id)?.let { throw ProjectFailure(it) }
+    private fun validateName(name: String, ownerId: Long, id: Long?) {
+        val owned = projects.filter { it.ownerId == ownerId }
+        projectNameError(name, owned, id)?.let { throw ProjectFailure(it) }
     }
 
     fun updateOpenCount(projectId: Long, count: Int) {
@@ -53,7 +119,7 @@ internal class TestProjects : ProjectApi {
             throw ProjectFailure("Проект в архиве доступен только для чтения.")
         }
         val name = request.name?.trim() ?: old.name
-        validateName(name, id)
+        validateName(name, old.ownerId, id)
         return old.copy(
             name = name,
             description = request.description ?: old.description,

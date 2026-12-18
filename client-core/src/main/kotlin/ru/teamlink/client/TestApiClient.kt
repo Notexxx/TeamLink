@@ -8,18 +8,23 @@ import ru.teamlink.shared.model.Role
 
 // Тестовые данные изолированы от сервера и включаются только через TEAMLINK_AUTH_MOCK=true.
 internal class TestApiClient : DesktopApi {
-    private val messages = TestMessages()
+    private val messages = TestMessages { accounts.contacts() }
 
     override fun chat(session: ClientSession): ChatApi = messages.dialog(session.user) {
         accounts[session.token] == session.user
     }
 
-    private val projects = TestProjects()
+    private val projects = TestProjects { accounts.contacts() }
     private val discussions = TestTopics(projects)
     private val accounts = mapOf(
         "manager@teamlink.test" to CurrentUser(1, "Менеджер", Role.MANAGER),
         "executor@teamlink.test" to CurrentUser(2, "Исполнитель", Role.EXECUTOR),
         "admin@teamlink.test" to CurrentUser(3, "Администратор", Role.ADMIN),
+        "orlova@teamlink.test" to CurrentUser(4, "Мария Орлова", Role.EXECUTOR),
+        "petrov@teamlink.test" to CurrentUser(5, "Антон Петров", Role.EXECUTOR),
+        "belova@teamlink.test" to CurrentUser(6, "Анна Белова", Role.EXECUTOR),
+        "popov@teamlink.test" to CurrentUser(7, "Илья Попов", Role.EXECUTOR),
+        "ivanov@teamlink.test" to CurrentUser(8, "Иван Иванов", Role.MANAGER),
     ).let(::TestDirectory)
 
     override suspend fun probe(server: String) = ConnectionStatus.TEST_MODE
@@ -42,14 +47,14 @@ internal class TestApiClient : DesktopApi {
     override fun projects(session: ClientSession): ProjectApi {
         val user = accounts[session.token]
         if (user != session.user || user.role != Role.MANAGER) throw ProjectFailure("Требуются права менеджера.")
-        return projects
+        return projects.ownedBy(user.id) { accounts[session.token] == session.user }
     }
 
     override suspend fun myProjects(session: ClientSession): List<ProjectDto> {
         if (accounts[session.token] != session.user) throw ProjectFailure("Войдите заново.", expired = true)
-        val assigned = if (session.user.role == Role.EXECUTOR) executorComments else emptyMap()
+        val assigned = if (session.user.id == 2L) executorComments else emptyMap()
         return projects.list()
-            .filter { it.ownerId == session.user.id || it.id in assigned }
+            .filter { project -> projects.members(project.id).any { it.userId == session.user.id } }
             .map { it.copy(unreadCommentCount = assigned[it.id] ?: 0) }
     }
 

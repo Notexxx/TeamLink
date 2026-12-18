@@ -1,5 +1,6 @@
 package ru.teamlink.client
 
+import ru.teamlink.shared.dto.Contact
 import ru.teamlink.shared.dto.CreateUserRequest
 import ru.teamlink.shared.dto.CurrentUser
 import ru.teamlink.shared.dto.LoginRequest
@@ -20,6 +21,10 @@ internal class TestDirectory(initial: Map<String, CurrentUser>) {
     private val passwords = initial.values.associate { it.id to "test" }.toMutableMap()
     private val sessions = initial.mapValues { it.value.id }.toMutableMap()
     private val attempts = mutableMapOf<Long, Int>()
+
+    fun contacts() = users.values.filter { it.isActive }.map {
+        Contact(it.id, it.fullName, it.email, it.id in sessions.values)
+    }
 
     operator fun get(token: String): CurrentUser? {
         val user = users[sessions[token]] ?: return null

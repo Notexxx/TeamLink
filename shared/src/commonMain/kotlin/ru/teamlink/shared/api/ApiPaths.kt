@@ -20,4 +20,5 @@ object ApiPaths {
     fun user(id: Long) = "$USERS/$id"
 
     fun projectMembers(projectId: Long): String = PROJECT_MEMBERS.replace("{id}", projectId.toString())
+    fun member(projectId: Long, userId: Long) = "${projectMembers(projectId)}/$userId"
 }

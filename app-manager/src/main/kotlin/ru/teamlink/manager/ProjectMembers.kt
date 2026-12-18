@@ -43,6 +43,7 @@ import kotlin.time.toJavaInstant
 
 @Composable
 internal fun projectMembers(project: ProjectDto, api: ProjectApi, logout: () -> Unit, back: () -> Unit) {
+    var editor by remember(project.id) { mutableStateOf(false) }
     var attempt by remember(project.id) { mutableIntStateOf(0) }
     var entries by remember(project.id, attempt) { mutableStateOf<List<ProjectMemberDto>?>(null) }
     var error by remember(project.id, attempt) { mutableStateOf<String?>(null) }
@@ -62,6 +63,12 @@ internal fun projectMembers(project: ProjectDto, api: ProjectApi, logout: () -> 
         }
     }
 
+    if (editor) {
+        memberEditor(project, api, entries.orEmpty(), logout) { saved ->
+            editor = false
+            if (saved) attempt++
+        }
+    }
     Column(
         Modifier.width(620.dp).fillMaxHeight().padding(28.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -77,6 +84,9 @@ internal fun projectMembers(project: ProjectDto, api: ProjectApi, logout: () -> 
         }
         Text("Состав проекта", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
         if (project.isArchived) Text("Архив · Только чтение", style = MaterialTheme.typography.labelLarge)
+        if (!project.isArchived && entries != null) {
+            OutlinedButton(onClick = { editor = true }) { Text("Изменить состав") }
+        }
         val message = error
         val members = entries
         when {
