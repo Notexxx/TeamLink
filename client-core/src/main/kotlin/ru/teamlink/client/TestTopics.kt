@@ -2,17 +2,20 @@ package ru.teamlink.client
 
 import ru.teamlink.shared.dto.CategoryChange
 import ru.teamlink.shared.dto.CurrentUser
+import ru.teamlink.shared.dto.Destination
 import ru.teamlink.shared.dto.ProjectDto
+import ru.teamlink.shared.dto.ResultKind
 import ru.teamlink.shared.dto.Topic
 import ru.teamlink.shared.dto.TopicAuthor
 import ru.teamlink.shared.dto.TopicCategory
 import ru.teamlink.shared.dto.TopicChange
 import ru.teamlink.shared.dto.TopicDraft
+import ru.teamlink.shared.model.NotificationType
 import ru.teamlink.shared.model.TopicStatus
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.minutes
 
-internal class TestTopics(private val projects: TestProjects) {
+internal class TestTopics(private val projects: TestProjects, private val feed: TestNotices) {
     private val categories = listOf(
         TopicCategory(1, "Задача", "#2456A6"),
         TopicCategory(2, "Ошибка в системе", "#C0392B"),
@@ -27,7 +30,25 @@ internal class TestTopics(private val projects: TestProjects) {
     private val replies = TestComments()
 
     fun forUser(user: CurrentUser, valid: () -> Boolean): TopicApi = object : TopicApi {
-        override val comments = replies.forUser(user, ::accessTopic, ::touch)
+        override val comments = replies.forUser(user, ::accessTopic) { topicId, commentId ->
+            touch(topicId)
+            val topic = accessTopic(topicId, false)
+            announce(topic, NotificationType.COMMENT_ADDED, commentId)
+        }
+
+        private suspend fun announce(topic: Topic, type: NotificationType, comment: Long? = null) {
+            val project = projectForTopic(topic.id)
+            val kind = if (comment == null) ResultKind.TOPIC else ResultKind.COMMENT
+            val target = Destination(kind, comment ?: topic.id, project, topic.id)
+            val label = when (type) {
+                NotificationType.TOPIC_CREATED -> "Новая тема"
+                NotificationType.COMMENT_ADDED -> "Комментарий"
+                else -> "Тема обновлена"
+            }
+            projects.members(project).filter { it.userId != user.id }.forEach {
+                feed.emit(it.userId, type, "$label · ${topic.title}", target)
+            }
+        }
 
         private suspend fun accessTopic(topicId: Long, write: Boolean): Topic {
             val id = projectForTopic(topicId)
@@ -67,13 +88,14 @@ internal class TestTopics(private val projects: TestProjects) {
         override suspend fun create(projectId: Long, draft: TopicDraft): Topic {
             checkAccess(projectId)
             return this@TestTopics.create(projectId, draft, TopicAuthor(user.id, user.fullName))
+                .also { announce(it, NotificationType.TOPIC_CREATED) }
         }
 
         override suspend fun update(topicId: Long, change: TopicChange): Topic {
             val id = projectForTopic(topicId)
             checkAccess(id)
             if (project(id).ownerId != user.id) throw ProjectFailure("Изменить тему может только владелец проекта.")
-            return this@TestTopics.update(topicId, change)
+            return this@TestTopics.update(topicId, change).also { announce(it, NotificationType.TOPIC_UPDATED) }
         }
     }
 

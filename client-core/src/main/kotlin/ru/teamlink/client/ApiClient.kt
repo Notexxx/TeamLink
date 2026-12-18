@@ -93,6 +93,7 @@ internal class KtorApiClient : DesktopApi {
     override fun close() = http.close()
 
     override val profile: ProfileApi = KtorProfile(http)
+    override val notices: NoticeApi = KtorNotices(http)
 
     private companion object {
         const val LOGIN_TIMEOUT_MS = 15_000L

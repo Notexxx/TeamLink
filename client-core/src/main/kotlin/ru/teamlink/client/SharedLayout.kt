@@ -70,19 +70,23 @@ internal class SharedLayout(
         val scope = rememberCoroutineScope()
         val mail = remember { MailState(client, session, scope, logout) }
         val search = remember { SearchHub(client, session, logout) { route(it, mail) } }
+        val notices = remember { NoticeState(client.notices, session, scope, logout, search::open) }
+        desktopAlerts(notices)
+        observe(notices, mail)
         Column(Modifier.fillMaxSize()) {
             Row(
                 Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Panel.entries.forEach { tab ->
+                    val count = if (tab == Panel.NOTICES) notices.notices.count { !it.read } else 0
                     FilterChip(
                         page == tab,
                         {
                             search.back()
                             page = tab
                         },
-                        { Text(tab.label) },
+                        { Text(if (count > 0) "${tab.label} · $count" else tab.label) },
                         enabled = !sending && !mail.busy,
                     )
                 }
@@ -92,8 +96,24 @@ internal class SharedLayout(
                     Panel.SEARCH -> search.content { searchPage(search) }
                     Panel.CHAT -> Content()
                     Panel.MAIL -> mailPage(mail)
+                    Panel.NOTICES -> search.content { noticePage(notices) }
                     Panel.PROFILE -> profilePanel(client.profile, session, logout)
                     Panel.WORKSPACE -> workspace()
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun observe(notices: NoticeState, mail: MailState) {
+        LaunchedEffect(session) {
+            notices.reload()
+            chat.events.collect { event ->
+                retry = (event as? LiveEvent.Retry)?.seconds
+                if (event == LiveEvent.Refresh) {
+                    notices.reload()
+                    if (page == Panel.CHAT) reload()
+                    if (page == Panel.MAIL && !mail.busy) mail.reload()
                 }
             }
         }
@@ -121,14 +141,7 @@ internal class SharedLayout(
     @Composable
     override fun Content() {
         val scope = rememberCoroutineScope()
-        LaunchedEffect(Unit) {
-            retry = null
-            reload()
-            chat.events.collect { event ->
-                retry = (event as? LiveEvent.Retry)?.seconds
-                if (event == LiveEvent.Refresh) reload()
-            }
-        }
+        LaunchedEffect(Unit) { reload() }
         Row(Modifier.fillMaxSize()) {
             directory()
             Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -285,6 +298,7 @@ private enum class Panel(val label: String) {
     SEARCH("Поиск"),
     CHAT("Сообщения"),
     MAIL("Почта"),
+    NOTICES("Уведомления"),
     PROFILE("Профиль"),
 }
 
