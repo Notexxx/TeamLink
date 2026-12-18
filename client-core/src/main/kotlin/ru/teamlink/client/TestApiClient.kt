@@ -11,7 +11,7 @@ internal class TestApiClient : DesktopApi {
     private val messages = TestMessages { accounts.contacts() }
 
     override fun chat(session: ClientSession): ChatApi = messages.dialog(session.user) {
-        accounts[session.token] == session.user
+        accounts.canWork(session)
     }
 
     private val projects = TestProjects { accounts.contacts() }
@@ -26,6 +26,8 @@ internal class TestApiClient : DesktopApi {
         "popov@teamlink.test" to CurrentUser(7, "Илья Попов", Role.EXECUTOR),
         "ivanov@teamlink.test" to CurrentUser(8, "Иван Иванов", Role.MANAGER),
     ).let(::TestDirectory)
+
+    override val profile: ProfileApi = accounts.profile
 
     override suspend fun probe(server: String) = ConnectionStatus.TEST_MODE
 
@@ -44,16 +46,17 @@ internal class TestApiClient : DesktopApi {
         accounts[token] ?: throw LoginFailure(INVALID_LOGIN)
 
     override fun topics(session: ClientSession): TopicApi =
-        discussions.forUser(session.user) { accounts[session.token] == session.user }
+        discussions.forUser(session.user) { accounts.canWork(session) }
 
     override fun projects(session: ClientSession): ProjectApi {
-        val user = accounts[session.token]
-        if (user != session.user || user.role != Role.MANAGER) throw ProjectFailure("Требуются права менеджера.")
-        return projects.ownedBy(user.id) { accounts[session.token] == session.user }
+        if (!accounts.canWork(session) || session.user.role != Role.MANAGER) {
+            throw ProjectFailure("Требуются права менеджера.")
+        }
+        return projects.ownedBy(session.user.id) { accounts.canWork(session) }
     }
 
     override suspend fun myProjects(session: ClientSession): List<ProjectDto> {
-        if (accounts[session.token] != session.user) throw ProjectFailure("Войдите заново.", expired = true)
+        if (!accounts.canWork(session)) throw ProjectFailure("Войдите заново.", expired = true)
         val assigned = if (session.user.id == 2L) executorComments else emptyMap()
         return projects.list()
             .filter { project -> projects.members(project.id).any { it.userId == session.user.id } }

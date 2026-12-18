@@ -53,5 +53,5 @@ fun UpdateUserRequest.error(self: Boolean): String? = when {
 }
 
 private const val USER_FIELD_LIMIT = 255
-private const val MIN_PASSWORD_LENGTH = 6
+internal const val MIN_PASSWORD_LENGTH = 6
 private val USER_ADDRESS = Regex("""[^@\s]+@[^@\s]+""")

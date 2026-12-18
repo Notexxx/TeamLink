@@ -23,6 +23,7 @@ object ApiPaths {
     fun comment(id: Long) = "$API_V1/comments/$id"
 
     const val ME = "$API_V1/users/me"
+    const val PASSWORD = "$ME/password"
     const val USERS = "$API_V1/users"
 
     fun user(id: Long) = "$USERS/$id"
