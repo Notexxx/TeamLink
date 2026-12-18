@@ -3,6 +3,7 @@ package ru.teamlink.client
 import ru.teamlink.shared.dto.CurrentUser
 import ru.teamlink.shared.dto.LoginRequest
 import ru.teamlink.shared.dto.LoginResponse
+import ru.teamlink.shared.dto.ProjectDto
 import ru.teamlink.shared.model.Role
 
 // Включается только через TEAMLINK_AUTH_MOCK=true, пока серверная авторизация в разработке.
@@ -30,5 +31,17 @@ internal class TestApiClient : ApiClient {
         return projects
     }
 
+    override suspend fun myProjects(session: ClientSession): List<ProjectDto> {
+        if (accounts[session.token] != session.user) throw ProjectFailure("Войдите заново.", expired = true)
+        val assigned = if (session.user.role == Role.EXECUTOR) executorComments else emptyMap()
+        return projects.list()
+            .filter { it.ownerId == session.user.id || it.id in assigned }
+            .map { it.copy(unreadCommentCount = assigned[it.id] ?: 0) }
+    }
+
     override fun close() = Unit
+
+    private companion object {
+        val executorComments = mapOf(1L to 3, 2L to 1, 3L to 0)
+    }
 }
