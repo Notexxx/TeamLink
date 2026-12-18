@@ -7,9 +7,14 @@ import ru.teamlink.server.common.BadRequestException
 import ru.teamlink.server.common.ConflictException
 import ru.teamlink.server.common.ForbiddenException
 import ru.teamlink.server.common.NotFoundException
+import ru.teamlink.server.notifications.NoOpNotificationDispatcher
+import ru.teamlink.server.notifications.NotificationDispatcher
+import ru.teamlink.shared.dto.Destination
 import ru.teamlink.shared.dto.Message
 import ru.teamlink.shared.dto.OutgoingMessage
 import ru.teamlink.shared.dto.ReadMessages
+import ru.teamlink.shared.dto.ResultKind
+import ru.teamlink.shared.model.NotificationType
 import java.time.Clock
 import java.time.OffsetDateTime
 import java.time.ZoneOffset
@@ -23,6 +28,7 @@ class MessageService(
     private val userRepository: UserRepository,
     private val realtimePublisher: RealtimePublisher,
     private val clock: Clock = Clock.systemUTC(),
+    private val notificationDispatcher: NotificationDispatcher = NoOpNotificationDispatcher,
 ) {
     fun getDialog(
         actor: AuthenticatedUser,
@@ -85,6 +91,13 @@ class MessageService(
         }
 
         if (saved.created) {
+            val senderName = userRepository.findById(actor.id)?.fullName ?: actor.email
+            notificationDispatcher.dispatch(
+                recipientIds = listOf(recipient.id),
+                type = NotificationType.MESSAGE_RECEIVED,
+                text = "Новое сообщение от $senderName",
+                target = Destination(ResultKind.MESSAGE, saved.record.id, peerId = actor.id),
+            )
             publishNewMessage(actor.id, recipient.id, saved.record.id)
         }
         return SentMessage(message = saved.record.toDto(), created = saved.created)

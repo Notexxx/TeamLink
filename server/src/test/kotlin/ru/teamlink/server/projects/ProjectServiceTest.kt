@@ -1,5 +1,6 @@
 package ru.teamlink.server.projects
 
+import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertThrows
@@ -123,7 +124,7 @@ class ProjectServiceTest {
     }
 
     @Test
-    fun `listProjects filters by role and active membership`() {
+    fun `listProjects filters by role and active membership`() = runBlocking {
         val managerProject = projectService.createProject(manager, CreateProjectRequest("Проект М1", ""))
         val otherProject = projectService.createProject(otherManager, CreateProjectRequest("Проект М2", ""))
         projectRepository.setOpenTopicCount(managerProject.id, 3)
@@ -143,20 +144,20 @@ class ProjectServiceTest {
     }
 
     @Test
-    fun `member management handles add, idempotent re-add, soft remove, reactivate, and guards`() {
+    fun `member management handles add, idempotent re-add, soft remove, reactivate, and guards`() = runBlocking {
         val project = projectService.createProject(manager, CreateProjectRequest("Команда", ""))
 
         assertThrows(ForbiddenException::class.java) {
             projectService.listMembers(executor, project.id)
         }
         assertThrows(ForbiddenException::class.java) {
-            projectService.addMember(otherManager, project.id, executor.id)
+            runBlocking { projectService.addMember(otherManager, project.id, executor.id) }
         }
         assertThrows(NotFoundException::class.java) {
-            projectService.addMember(manager, project.id, 9999L)
+            runBlocking { projectService.addMember(manager, project.id, 9999L) }
         }
         assertThrows(BadRequestException::class.java) {
-            projectService.addMember(manager, project.id, deactivatedUser.id)
+            runBlocking { projectService.addMember(manager, project.id, deactivatedUser.id) }
         }
 
         val added = projectService.addMember(manager, project.id, executor.id)
@@ -185,7 +186,7 @@ class ProjectServiceTest {
 
         projectService.updateProject(manager, project.id, UpdateProjectRequest(isArchived = true))
         assertThrows(BadRequestException::class.java) {
-            projectService.addMember(manager, project.id, otherManager.id)
+            runBlocking { projectService.addMember(manager, project.id, otherManager.id) }
         }
         assertThrows(BadRequestException::class.java) {
             projectService.removeMember(manager, project.id, executor.id)

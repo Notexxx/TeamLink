@@ -42,6 +42,7 @@ import ru.teamlink.server.files.LocalFileStorage
 import ru.teamlink.server.messaging.InMemoryMessageRepository
 import ru.teamlink.server.messaging.RealtimeEvent
 import ru.teamlink.server.messaging.RealtimeHub
+import ru.teamlink.server.notifications.InMemoryNotificationRepository
 import ru.teamlink.server.teamLinkModule
 import ru.teamlink.shared.api.ApiPaths
 import ru.teamlink.shared.api.file
@@ -138,6 +139,7 @@ class MailRouteTest {
                 assertTrue(created.read)
                 assertEquals(listOf(uploadedId), created.files.map { it.id })
 
+                assertEquals(RealtimeEvent.NOTIFICATION_NEW, receiveEvent(json, executorWs).type)
                 val expectedEvent = RealtimeEvent(
                     type = RealtimeEvent.MAIL_NEW,
                     userId = managerId,
@@ -219,6 +221,7 @@ class MailRouteTest {
                     files = FileDependencies(repository = fileRepo, storage = LocalFileStorage(tempDir)),
                     messaging = MessagingDependencies(repository = InMemoryMessageRepository(), realtimeHub = hub),
                     mail = MailDependencies(repository = mailRepo, emailSender = EmailSender { emails += it }),
+                    notificationRepository = InMemoryNotificationRepository(),
                     passwordHasher = hasher,
                 ),
             )

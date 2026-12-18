@@ -24,6 +24,7 @@ import ru.teamlink.server.auth.DevUserSeeder
 import ru.teamlink.server.auth.InMemoryUserRepository
 import ru.teamlink.server.auth.UpdateUserData
 import ru.teamlink.server.messaging.InMemoryMessageRepository
+import ru.teamlink.server.notifications.InMemoryNotificationRepository
 import ru.teamlink.server.teamLinkModule
 import ru.teamlink.shared.api.ApiPaths
 import ru.teamlink.shared.dto.Contact
@@ -198,6 +199,7 @@ class ProjectRouteTest {
                     userRepository = userRepository,
                     projectRepository = projectRepository,
                     messaging = MessagingDependencies(repository = InMemoryMessageRepository()),
+                    notificationRepository = InMemoryNotificationRepository(),
                     passwordHasher = BcryptPasswordHasher(cost = TEST_BCRYPT_COST),
                 ),
             )

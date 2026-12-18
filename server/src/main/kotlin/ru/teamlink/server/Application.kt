@@ -65,10 +65,18 @@ import ru.teamlink.server.messaging.MessageRepository
 import ru.teamlink.server.messaging.MessageService
 import ru.teamlink.server.messaging.RealtimeHub
 import ru.teamlink.server.messaging.messageRoutes
+import ru.teamlink.server.notifications.ExposedNotificationRepository
+import ru.teamlink.server.notifications.NotificationRepository
+import ru.teamlink.server.notifications.NotificationService
+import ru.teamlink.server.notifications.notificationRoutes
 import ru.teamlink.server.projects.ExposedProjectRepository
 import ru.teamlink.server.projects.ProjectRepository
 import ru.teamlink.server.projects.ProjectService
 import ru.teamlink.server.projects.projectRoutes
+import ru.teamlink.server.search.ExposedSearchRepository
+import ru.teamlink.server.search.SearchRepository
+import ru.teamlink.server.search.SearchService
+import ru.teamlink.server.search.searchRoutes
 import ru.teamlink.shared.api.ApiPaths
 import ru.teamlink.shared.dto.HealthResponse
 import java.nio.file.Path
@@ -108,6 +116,8 @@ data class ServerDependencies(
     val files: FileDependencies = FileDependencies(),
     val messaging: MessagingDependencies = MessagingDependencies(),
     val mail: MailDependencies = MailDependencies(),
+    val searchRepository: SearchRepository = ExposedSearchRepository(),
+    val notificationRepository: NotificationRepository = ExposedNotificationRepository(),
     val passwordHasher: PasswordHasher = BcryptPasswordHasher(),
     val clock: Clock = Clock.systemUTC(),
 )
@@ -122,6 +132,8 @@ private class ServerServices(
     val files: FileService,
     val messages: MessageService,
     val mail: MailService,
+    val search: SearchService,
+    val notifications: NotificationService,
 )
 
 fun main() {
@@ -191,17 +203,22 @@ fun Application.teamLinkModule(dependencies: ServerDependencies = ServerDependen
         fileRoutes(services.files)
         messageRoutes(services.messages, dependencies.messaging.realtimeHub)
         mailRoutes(services.mail)
+        searchRoutes(services.search)
+        notificationRoutes(services.notifications)
     }
 }
 
 private fun createServices(dependencies: ServerDependencies, jwtService: JwtService): ServerServices {
     val accessPolicy = AccessPolicy()
     val realtimeHub = dependencies.messaging.realtimeHub
-    val discussionGuard = DiscussionGuard(
+    val notifications = NotificationService(
+        notificationRepository = dependencies.notificationRepository,
         projectRepository = dependencies.projectRepository,
-        topicRepository = dependencies.discussions.topics,
-        accessPolicy = accessPolicy,
+        realtimePublisher = realtimeHub,
+        clock = dependencies.clock,
     )
+    val discussions = createDiscussionServices(dependencies, accessPolicy, notifications)
+    val communication = createCommunicationServices(dependencies, realtimeHub, notifications)
     return ServerServices(
         auth = AuthService(
             userRepository = dependencies.userRepository,
@@ -218,39 +235,87 @@ private fun createServices(dependencies: ServerDependencies, jwtService: JwtServ
             unreadCountsBySender = dependencies.messaging.repository::countUnreadBySender,
             onUserDeactivated = realtimeHub::disconnectUser,
         ),
-        projects = ProjectService(dependencies.projectRepository, dependencies.userRepository, accessPolicy),
-        categories = CategoryService(dependencies.discussions.categories, discussionGuard),
-        topics = TopicService(
-            topicRepository = dependencies.discussions.topics,
-            categoryRepository = dependencies.discussions.categories,
-            guard = discussionGuard,
+        projects = ProjectService(
+            projectRepository = dependencies.projectRepository,
+            userRepository = dependencies.userRepository,
+            accessPolicy = accessPolicy,
+            notificationDispatcher = notifications,
         ),
-        comments = CommentService(
-            commentRepository = dependencies.discussions.comments,
-            guard = discussionGuard,
-            clock = dependencies.clock,
-        ),
+        categories = discussions.categories,
+        topics = discussions.topics,
+        comments = discussions.comments,
         files = FileService(
             fileRepository = dependencies.files.repository,
             fileStorage = dependencies.files.storage,
             projectRepository = dependencies.projectRepository,
             accessPolicy = accessPolicy,
         ),
-        messages = MessageService(
-            messageRepository = dependencies.messaging.repository,
-            userRepository = dependencies.userRepository,
-            realtimePublisher = realtimeHub,
-            clock = dependencies.clock,
+        messages = communication.messages,
+        mail = communication.mail,
+        search = SearchService(dependencies.searchRepository),
+        notifications = notifications,
+    )
+}
+
+private data class DiscussionServices(
+    val categories: CategoryService,
+    val topics: TopicService,
+    val comments: CommentService,
+)
+
+private data class CommunicationServices(
+    val messages: MessageService,
+    val mail: MailService,
+)
+
+private fun createDiscussionServices(
+    dependencies: ServerDependencies,
+    accessPolicy: AccessPolicy,
+    notifications: NotificationService,
+): DiscussionServices {
+    val guard = DiscussionGuard(
+        projectRepository = dependencies.projectRepository,
+        topicRepository = dependencies.discussions.topics,
+        accessPolicy = accessPolicy,
+    )
+    return DiscussionServices(
+        categories = CategoryService(dependencies.discussions.categories, guard),
+        topics = TopicService(
+            topicRepository = dependencies.discussions.topics,
+            categoryRepository = dependencies.discussions.categories,
+            guard = guard,
+            notificationDispatcher = notifications,
         ),
-        mail = MailService(
-            mailRepository = dependencies.mail.repository,
-            userRepository = dependencies.userRepository,
-            realtimePublisher = realtimeHub,
-            emailSender = dependencies.mail.emailSender,
+        comments = CommentService(
+            commentRepository = dependencies.discussions.comments,
+            guard = guard,
             clock = dependencies.clock,
+            notificationDispatcher = notifications,
         ),
     )
 }
+
+private fun createCommunicationServices(
+    dependencies: ServerDependencies,
+    realtimeHub: RealtimeHub,
+    notifications: NotificationService,
+): CommunicationServices = CommunicationServices(
+    messages = MessageService(
+        messageRepository = dependencies.messaging.repository,
+        userRepository = dependencies.userRepository,
+        realtimePublisher = realtimeHub,
+        clock = dependencies.clock,
+        notificationDispatcher = notifications,
+    ),
+    mail = MailService(
+        mailRepository = dependencies.mail.repository,
+        userRepository = dependencies.userRepository,
+        realtimePublisher = realtimeHub,
+        emailSender = dependencies.mail.emailSender,
+        clock = dependencies.clock,
+        notificationDispatcher = notifications,
+    ),
+)
 
 private fun Application.installCorePlugins() {
     install(CallLogging)

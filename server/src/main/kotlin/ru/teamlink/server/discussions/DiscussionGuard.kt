@@ -46,4 +46,11 @@ class DiscussionGuard(
             throw BadRequestException("Тема закрыта и доступна только для чтения.")
         }
     }
+
+    fun activeMemberIds(project: ProjectRecord, excludeUserId: Long): List<Long> =
+        projectRepository.findActiveMembers(project.id)
+            .map { it.userId }
+            .plus(project.ownerId)
+            .filter { it != excludeUserId }
+            .distinct()
 }

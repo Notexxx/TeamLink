@@ -31,6 +31,7 @@ import ru.teamlink.server.auth.BcryptPasswordHasher
 import ru.teamlink.server.auth.DevUserSeeder
 import ru.teamlink.server.auth.InMemoryUserRepository
 import ru.teamlink.server.auth.NewUserData
+import ru.teamlink.server.notifications.InMemoryNotificationRepository
 import ru.teamlink.server.teamLinkModule
 import ru.teamlink.shared.api.ApiPaths
 import ru.teamlink.shared.dto.Contact
@@ -119,6 +120,7 @@ class MessageRouteTest {
                 val firstPost = postMessage(managerToken, payload)
                 assertEquals(HttpStatusCode.Created, firstPost.status)
                 val created = json.decodeFromString<Message>(firstPost.bodyAsText())
+                assertEquals(RealtimeEvent.NOTIFICATION_NEW, receiveEvent(json, executorWs).type)
                 val expectedNew = RealtimeEvent(RealtimeEvent.MESSAGE_NEW, messageId = created.id, peerId = managerId)
                 assertEquals(expectedNew, receiveEvent(json, executorWs))
 
@@ -130,6 +132,7 @@ class MessageRouteTest {
                     postMessage(managerToken, OutgoingMessage(executorId, "Второе", UUID.randomUUID().toString()))
                         .bodyAsText(),
                 )
+                assertEquals(RealtimeEvent.NOTIFICATION_NEW, receiveEvent(json, executorWs).type)
                 assertEquals(RealtimeEvent.MESSAGE_NEW, receiveEvent(json, executorWs).type)
                 postMessage(managerToken, OutgoingMessage(thirdId, "Сообщение третьему", UUID.randomUUID().toString()))
                 assertEquals(2, fetchContacts(executorToken).single { it.id == managerId }.unread)
@@ -205,6 +208,7 @@ class MessageRouteTest {
                     isDatabaseHealthy = { true },
                     userRepository = users,
                     messaging = MessagingDependencies(repository = messageRepo, realtimeHub = hub),
+                    notificationRepository = InMemoryNotificationRepository(),
                     passwordHasher = hasher,
                 ),
             )
