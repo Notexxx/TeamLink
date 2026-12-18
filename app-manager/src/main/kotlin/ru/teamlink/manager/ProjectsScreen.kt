@@ -44,6 +44,7 @@ import kotlinx.coroutines.launch
 import ru.teamlink.client.ApiClient
 import ru.teamlink.client.ClientSession
 import ru.teamlink.client.ProjectFailure
+import ru.teamlink.client.ProjectNavigator
 import ru.teamlink.client.Screen
 import ru.teamlink.shared.dto.CreateProjectRequest
 import ru.teamlink.shared.dto.ProjectDto
@@ -54,7 +55,7 @@ internal class ProjectsScreen(
     api: ApiClient,
     private val session: ClientSession,
     private val logout: () -> Unit,
-) : Screen(api) {
+) : Screen(api), ProjectNavigator {
     private val projects = api.projects(session)
     private var owned by mutableStateOf(emptyList<ProjectDto>())
     private var selectedId by mutableStateOf<Long?>(null)
@@ -65,6 +66,13 @@ internal class ProjectsScreen(
     private var confirming by mutableStateOf(false)
     private var busy by mutableStateOf(false)
     private var error by mutableStateOf<String?>(null)
+
+    override fun openProject(project: ProjectDto) {
+        if (project.ownerId != session.user.id) throw ProjectFailure("Откройте этот проект в TeamLink Workspace.")
+        selectedId = project.id
+        archived = project.isArchived
+        discussion = TopicsScreen(api, session, project, logout) { discussion = null }
+    }
 
     @Composable
     override fun Content() {
@@ -88,7 +96,10 @@ internal class ProjectsScreen(
         }
         if (editor) {
             val edited = original
-            projectEditor(edited, owned, busy, error, ::closeEditor) { name, description ->
+            projectEditor(edited, owned, busy, error, dismiss = {
+                editor = false
+                error = null
+            }) { name, description ->
                 scope.launch {
                     change {
                         if (edited == null) {
@@ -175,9 +186,7 @@ internal class ProjectsScreen(
                         if (active) {
                             TextButton(
                                 enabled = !busy,
-                                onClick = {
-                                    discussion = TopicsScreen(api, session, project, logout) { discussion = null }
-                                },
+                                onClick = { openProject(project) },
                             ) { Text("Темы проекта →") }
                         }
                     }
@@ -211,11 +220,6 @@ internal class ProjectsScreen(
             },
             dismissButton = { TextButton(onClick = { confirming = false }, enabled = !busy) { Text("Отмена") } },
         )
-    }
-
-    private fun closeEditor() {
-        editor = false
-        error = null
     }
 
     private fun edit(project: ProjectDto?) {

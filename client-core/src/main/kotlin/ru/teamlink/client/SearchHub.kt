@@ -19,6 +19,7 @@ internal class SearchHub(
     val client: DesktopApi,
     val session: ClientSession,
     private val logout: () -> Unit,
+    private val projects: ProjectNavigator,
     val route: (Destination) -> Unit,
 ) {
     val search = SearchState()
@@ -54,15 +55,18 @@ internal class SearchHub(
         }
     }
 
-    private suspend fun resolve(target: Destination) {
+    internal suspend fun resolve(target: Destination) {
         val project = client.myProjects(session).find { it.id == (target.projectId ?: target.id) }
             ?: throw ProjectFailure("Проект больше недоступен.")
+        currentCoroutineContext().ensureActive()
+        if (target.kind == ResultKind.PROJECT) {
+            projects.openProject(project)
+            back()
+            return
+        }
         val topics = client.topics(session)
-        val rows = topics.list(project.id)
-        val topic = when (target.kind) {
-            ResultKind.PROJECT -> rows.maxByOrNull { it.lastActivityAt }
-            else -> rows.find { it.id == (target.topicId ?: target.id) }
-        } ?: throw ProjectFailure("В проекте нет доступных тем.")
+        val topic = topics.list(project.id).find { it.id == (target.topicId ?: target.id) }
+            ?: throw ProjectFailure("Тема больше недоступна.")
         val focus = target.id.takeIf { target.kind == ResultKind.COMMENT }
         val label = topics.categories(project.id).find { it.id == topic.categoryId }?.name ?: "Без категории"
         currentCoroutineContext().ensureActive()
