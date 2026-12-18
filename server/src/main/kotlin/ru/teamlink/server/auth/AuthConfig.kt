@@ -44,9 +44,10 @@ private fun JWTAuthenticationProvider.Config.configureJwtProvider(
     realm = jwtService.realm
     verifier(jwtService.buildVerifier())
     validate { credential ->
+        val tokenVersion = jwtService.extractTokenVersion(credential)
         jwtService.extractUserId(credential)
             ?.let(userRepository::findById)
-            ?.takeIf { it.isActive }
+            ?.takeIf { it.isActive && it.tokenVersion == tokenVersion }
             ?.let { AuthenticatedUser(id = it.id, email = it.email, role = it.role) }
     }
     challenge { _, _ ->

@@ -15,6 +15,8 @@ import ru.teamlink.server.common.UnauthorizedException
 import ru.teamlink.shared.api.ApiPaths
 import ru.teamlink.shared.dto.CreateUserRequest
 import ru.teamlink.shared.dto.LoginRequest
+import ru.teamlink.shared.dto.PasswordChange
+import ru.teamlink.shared.dto.ProfileChange
 import ru.teamlink.shared.dto.UpdateUserRequest
 
 fun Route.authRoutes(
@@ -31,6 +33,20 @@ fun Route.authRoutes(
         get(ApiPaths.ME) {
             val actor = call.requireAuthenticatedUser()
             call.respond(HttpStatusCode.OK, authService.getCurrentUser(actor))
+        }
+
+        patch(ApiPaths.ME) {
+            val actor = call.requireAuthenticatedUser()
+            val request = call.receive<ProfileChange>()
+            authService.updateProfile(actor, request)
+            call.respond(HttpStatusCode.NoContent)
+        }
+
+        patch(ApiPaths.PASSWORD) {
+            val actor = call.requireAuthenticatedUser()
+            val request = call.receive<PasswordChange>()
+            authService.changePassword(actor, request)
+            call.respond(HttpStatusCode.NoContent)
         }
 
         get(ApiPaths.CONTACTS) {

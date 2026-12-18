@@ -40,6 +40,9 @@ class InMemoryProjectRepository(
         }
     }
 
+    override fun existsOwnedBy(ownerId: Long): Boolean =
+        projects.values.any { it.ownerId == ownerId }
+
     override fun create(data: NewProjectData): ProjectRecord {
         val id = sequence.incrementAndGet()
         val now = OffsetDateTime.now(clock)
@@ -67,8 +70,10 @@ class InMemoryProjectRepository(
             name = data.name ?: current.name,
             description = data.description ?: current.description,
             isArchived = data.isArchived ?: current.isArchived,
+            ownerId = data.ownerId ?: current.ownerId,
         )
         projects[id] = updated
+        data.ownerId?.let { addMember(id, it) }
         return updated.toRecord()
     }
 

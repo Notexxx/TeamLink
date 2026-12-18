@@ -17,7 +17,7 @@ class JwtService(
     val realm: String
         get() = config.realm
 
-    fun generateToken(user: AuthenticatedUser): String {
+    fun generateToken(user: AuthenticatedUser, tokenVersion: Int = 0): String {
         val now = Instant.now(clock)
         val expiresAt = now.plusSeconds(config.expiresInMinutes * SECONDS_PER_MINUTE)
         return JWT.create()
@@ -26,6 +26,7 @@ class JwtService(
             .withSubject(user.id.toString())
             .withClaim(CLAIM_EMAIL, user.email)
             .withClaim(CLAIM_ROLE, user.role.name)
+            .withClaim(CLAIM_VERSION, tokenVersion)
             .withIssuedAt(now)
             .withExpiresAt(expiresAt)
             .sign(algorithm)
@@ -41,9 +42,13 @@ class JwtService(
     fun extractUserId(credential: JWTCredential): Long? =
         credential.payload.subject?.toLongOrNull()
 
+    fun extractTokenVersion(credential: JWTCredential): Int =
+        credential.payload.getClaim(CLAIM_VERSION)?.asInt() ?: 0
+
     companion object {
         private const val CLAIM_EMAIL = "email"
         private const val CLAIM_ROLE = "role"
+        private const val CLAIM_VERSION = "ver"
         private const val SECONDS_PER_MINUTE = 60L
     }
 }

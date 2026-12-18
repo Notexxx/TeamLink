@@ -27,18 +27,24 @@ class ProjectService(
     private val userRepository: UserRepository,
     private val accessPolicy: AccessPolicy,
     private val notificationDispatcher: NotificationDispatcher = NoOpNotificationDispatcher,
+    private val unreadCommentCounts: (Long, List<Long>) -> Map<Long, Int> = { _, _ -> emptyMap() },
 ) {
     /**
-     * Возвращает список проектов, доступных текущему пользователю (`GET /api/v1/projects`).
+     * Возвращает список проектов, доступных текущему пользователю (`GET /api/v1/projects`, `?scope=all`).
      */
-    fun listProjects(actor: AuthenticatedUser): List<ProjectDto> {
-        val allProjects = if (actor.role == Role.ADMIN) {
+    fun listProjects(actor: AuthenticatedUser, scopeAll: Boolean = false): List<ProjectDto> {
+        val projects = if (scopeAll) {
+            accessPolicy.requireAdmin(actor)
+            projectRepository.findAll()
+        } else if (actor.role == Role.ADMIN) {
             projectRepository.findAll()
         } else {
             projectRepository.findByUser(actor.id)
         }
-
-        return allProjects.map { it.toProjectDto() }
+        val unreadByProject = unreadCommentCounts(actor.id, projects.map { it.id })
+        return projects.map { project ->
+            project.toProjectDto(unreadCommentCount = unreadByProject[project.id] ?: 0)
+        }
     }
 
     /**
@@ -50,7 +56,7 @@ class ProjectService(
         val name = validateProjectName(ownerId = actor.id, rawName = request.name)
         val description = request.description.trim()
 
-        return projectRepository.create(NewProjectData(name, description, actor.id)).toProjectDto()
+        return projectRepository.create(NewProjectData(name, description, actor.id)).toProjectDto(0)
     }
 
     /**
@@ -76,6 +82,30 @@ class ProjectService(
         ) ?: throw NotFoundException("Проект не найден.")
 
         return updated.toProjectDto()
+    }
+
+    /**
+     * Передаёт владение проектом другому активному менеджеру/администратору (`PATCH /api/v1/projects/{id}`).
+     */
+    suspend fun transferProject(actor: AuthenticatedUser, projectId: Long, newOwnerId: Long): ProjectDto {
+        accessPolicy.requireAdmin(actor)
+        val project = requireProject(projectId)
+        validateTransferTarget(project, newOwnerId)
+
+        val transferred = projectRepository.update(
+            id = projectId,
+            data = UpdateProjectData(ownerId = newOwnerId),
+        ) ?: throw NotFoundException("Проект не найден.")
+
+        if (newOwnerId != actor.id) {
+            notificationDispatcher.dispatch(
+                recipientIds = listOf(newOwnerId),
+                type = NotificationType.PROJECT_ASSIGNED,
+                text = "Вам передан проект «${transferred.name}»",
+                target = Destination(ResultKind.PROJECT, transferred.id, projectId = transferred.id),
+            )
+        }
+        return transferred.toProjectDto()
     }
 
     /**
@@ -140,14 +170,21 @@ class ProjectService(
     private fun requireProject(projectId: Long): ProjectRecord =
         projectRepository.findById(projectId) ?: throw NotFoundException("Проект не найден.")
 
-    private fun requireNotArchived(project: ProjectRecord) {
-        if (project.isArchived) {
-            throw BadRequestException("Проект в архиве доступен только для чтения.")
+    private fun validateTransferTarget(project: ProjectRecord, newOwnerId: Long) {
+        if (project.ownerId == newOwnerId) {
+            throw ConflictException("Выберите другого менеджера.")
         }
+        val newOwner = userRepository.findById(newOwnerId) ?: throw NotFoundException("Пользователь не найден.")
+        ensureEligibleOwner(
+            isActive = newOwner.isActive,
+            canManage = accessPolicy.canUseManagerClient(newOwner.role),
+            hasDuplicate = projectRepository.existsByOwnerAndNameIgnoreCase(
+                ownerId = newOwnerId,
+                name = project.name,
+                excludeProjectId = project.id,
+            ),
+        )
     }
-
-    private fun isUnarchiveOnly(request: UpdateProjectRequest): Boolean =
-        request.isArchived == false && request.name == null && request.description == null
 
     private fun validateProjectName(ownerId: Long, rawName: String, excludeProjectId: Long? = null): String {
         val name = rawName.trim()
@@ -160,3 +197,21 @@ class ProjectService(
         return name
     }
 }
+
+private fun requireNotArchived(project: ProjectRecord) {
+    if (project.isArchived) {
+        throw BadRequestException("Проект в архиве доступен только для чтения.")
+    }
+}
+
+private fun ensureEligibleOwner(isActive: Boolean, canManage: Boolean, hasDuplicate: Boolean) {
+    if (!isActive || !canManage) {
+        throw ConflictException("Новый владелец должен быть активным менеджером или администратором.")
+    }
+    if (hasDuplicate) {
+        throw ConflictException(DUPLICATE_PROJECT)
+    }
+}
+
+private fun isUnarchiveOnly(request: UpdateProjectRequest): Boolean =
+    request.isArchived == false && request.name == null && request.description == null
