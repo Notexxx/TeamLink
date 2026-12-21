@@ -10,6 +10,7 @@ kotlin {
 
 application {
     mainClass.set("ru.teamlink.cli.MainKt")
+    applicationDefaultJvmArgs = listOf("-Dstdout.encoding=UTF-8", "-Dstderr.encoding=UTF-8")
 }
 
 tasks.named<JavaExec>("run") {
