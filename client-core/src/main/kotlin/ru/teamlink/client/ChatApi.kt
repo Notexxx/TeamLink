@@ -24,7 +24,7 @@ import ru.teamlink.shared.dto.OutgoingMessage
 import ru.teamlink.shared.dto.ReadMessages
 import java.io.IOException
 
-internal interface DesktopApi : ApiClient {
+interface DesktopApi : ApiClient {
     val profile: ProfileApi
     val notices: NoticeApi
     fun mail(session: ClientSession): MailApi
@@ -32,9 +32,9 @@ internal interface DesktopApi : ApiClient {
     val search: SearchApi
 }
 
-internal const val HISTORY_PAGE = 50
+const val HISTORY_PAGE = 50
 
-internal interface ChatApi {
+interface ChatApi {
     val events: Flow<LiveEvent>
     suspend fun contacts(): List<Contact>
     suspend fun history(peer: Long, before: Long? = null): List<Message>
@@ -42,7 +42,7 @@ internal interface ChatApi {
     suspend fun readMessages(peer: Long, through: Long)
 }
 
-internal class ChatFailure(
+class ChatFailure(
     message: String,
     val expired: Boolean = false,
     val forbidden: Boolean = false,

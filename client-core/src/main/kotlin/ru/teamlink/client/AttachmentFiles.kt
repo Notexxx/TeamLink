@@ -60,12 +60,12 @@ private fun File.readChecked(): ByteArray = try {
     throw ProjectFailure("Не удалось открыть «$name». Проверьте файл или прикрепите его заново.")
 }
 
-internal suspend fun readFiles(files: List<File>, remaining: Int): List<PendingFile> = withContext(Dispatchers.IO) {
+suspend fun readFiles(files: List<File>, remaining: Int): List<PendingFile> = withContext(Dispatchers.IO) {
     if (files.size > remaining.coerceAtMost(FILE_LIMIT)) throw ProjectFailure("Можно прикрепить до $FILE_LIMIT файлов.")
     files.map { PendingFile.select(it) }
 }
 
-internal suspend fun writeDownload(file: File, data: ByteArray) = withContext(Dispatchers.IO) {
+suspend fun writeDownload(file: File, data: ByteArray) = withContext(Dispatchers.IO) {
     checkFile(file.name, data.size.toLong())
     try {
         Files.write(file.toPath(), data, StandardOpenOption.CREATE_NEW)

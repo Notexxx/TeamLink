@@ -12,6 +12,18 @@ import java.io.IOException
 
 class ClientSession internal constructor(val user: CurrentUser, internal val server: String, internal val token: String)
 
+fun teamLinkClient(demo: Boolean): DesktopApi = if (demo) TestApiClient() else KtorApiClient()
+
+suspend fun ApiClient.signIn(server: String, email: String, password: String): ClientSession {
+    val auth = AuthStore(this, Role.entries.toSet())
+    auth.login(server, email, password)
+    return when (val state = auth.status.value) {
+        is AuthState.SignedIn -> state.session
+        is AuthState.SignedOut -> throw LoginFailure(state.error ?: INVALID_LOGIN)
+        is AuthState.SigningIn -> error("Вход не завершён.")
+    }
+}
+
 internal sealed interface AuthState {
     data class SignedOut(val error: String? = null) : AuthState
     class SigningIn : AuthState

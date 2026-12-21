@@ -6,7 +6,7 @@ import ru.teamlink.shared.dto.LoginResponse
 import ru.teamlink.shared.dto.ProjectDto
 import ru.teamlink.shared.model.Role
 
-// Тестовые данные изолированы от сервера и включаются только через TEAMLINK_AUTH_MOCK=true.
+// Тестовые данные изолированы от сервера и включаются только в демонстрационном режиме.
 internal class TestApiClient : DesktopApi {
     override val notices = TestNotices { accounts.canWork(it) }
     private val messages = TestMessages(notices) { accounts.contacts() }

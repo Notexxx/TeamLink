@@ -13,12 +13,14 @@
 | `client-core` | Общая клиентская логика и UI Compose Multiplatform: `KtorApiClient`, `RealtimeClient`, `AuthStore`, чат, почта, поиск, уведомления |
 | `app-manager` | Настольный клиент **TeamLink Manager** для `ADMIN` и `MANAGER` |
 | `app-executor` | Настольный клиент **TeamLink Workspace** для `EXECUTOR` |
+| `app-cli` | Консольный клиент **TeamLink CLI** для всех трёх ролей |
 
 ## Архитектура развёртывания
 
 ```mermaid
 flowchart LR
     C["Desktop-клиенты (Manager / Workspace)"] -->|HTTPS/HTTP + WSS/WS| N["Nginx (:8088 / :443)"]
+    CLI["TeamLink CLI"] -->|HTTPS/HTTP + WSS/WS| N
     N -->|/api/, /ws| B["Ktor Backend (:8080)"]
     N -->|/download/| D["Установщики MSI / DMG / DEB"]
     B -->|JDBC + Flyway| DB["PostgreSQL 16"]
@@ -73,6 +75,34 @@ flowchart LR
 .\gradlew.bat :app-manager:packageDistributionForCurrentOS
 .\gradlew.bat :app-executor:packageDistributionForCurrentOS
 ```
+
+## Консольный клиент
+
+Для сборки нужна JDK 21. Команды для Windows из корня проекта
+
+```powershell
+.\gradlew.bat :app-cli:installDist
+chcp 65001
+.\app-cli\build\install\app-cli\bin\app-cli.bat --server http://localhost:8088
+```
+
+Для Linux и macOS используйте `./gradlew :app-cli:installDist` и `./app-cli/build/install/app-cli/bin/app-cli`.
+По умолчанию клиент подключается к `http://localhost:8080`. Укажите адрес того же сервера,
+что и в настольном приложении. Если в БД созданы демонстрационные пользователи, подойдут
+учётные записи из таблицы выше. Для удалённого сервера нужен HTTPS.
+
+Для пробы без сервера запустите `.\gradlew.bat -q :app-cli:run --args="--demo" --console=plain`.
+Войдите как `manager@teamlink.test`, `executor@teamlink.test` или `admin@teamlink.test` с паролем `test`.
+В этом режиме все изменения хранятся в памяти одного процесса до закрытия программы.
+Переменная `TEAMLINK_AUTH_MOCK=true` также включает этот режим, если адрес не задан явно.
+Для настоящих паролей запускайте собранный клиент в терминале. При запуске через Gradle ввод может быть виден.
+
+Выбирайте пункты меню по номерам. Доступны проекты, обсуждения, материалы, чат, почта,
+поиск, уведомления и профиль. Права определяет сервер. У администратора есть раздел управления
+сотрудниками. Для отмены ввода наберите `/назад`. В меню `0` возвращает на уровень выше,
+в главном меню завершает сеанс, на экране входа закрывает программу.
+В чате выберите «К последним сообщениям», чтобы обновить историю. Счётчик уведомлений
+обновляется при возвращении в главное меню после события WebSocket.
 
 ## Локальная разработка (IntelliJ IDEA)
 

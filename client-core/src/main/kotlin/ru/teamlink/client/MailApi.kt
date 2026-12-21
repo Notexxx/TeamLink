@@ -11,7 +11,7 @@ import ru.teamlink.shared.api.ApiPaths
 import ru.teamlink.shared.dto.Letter
 import ru.teamlink.shared.dto.SendLetter
 
-internal data class MailDraft(
+data class MailDraft(
     val recipients: Set<Long>,
     val subject: String,
     val body: String,
@@ -27,7 +27,7 @@ internal data class MailDraft(
     }
 }
 
-internal interface MailApi {
+interface MailApi {
     val attachments: FileApi
     suspend fun mail(sent: Boolean): List<Letter>
     suspend fun letter(id: Long): Letter

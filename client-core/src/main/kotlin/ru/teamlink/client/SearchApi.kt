@@ -15,7 +15,7 @@ private fun checkedQuery(query: String): String {
     return query.trim()
 }
 
-internal fun interface SearchApi {
+fun interface SearchApi {
     suspend fun find(session: ClientSession, query: String): List<SearchHit>
 }
 

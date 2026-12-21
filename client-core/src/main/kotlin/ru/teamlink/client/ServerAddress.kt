@@ -11,7 +11,13 @@ import java.nio.file.LinkOption
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
 
-internal const val DEFAULT_SERVER = "http://localhost:8080"
+const val DEFAULT_SERVER = "http://localhost:8080"
+
+fun serverOrigin(input: String): String? = try {
+    origin(input)
+} catch (_: LoginFailure) {
+    null
+}
 
 internal class ServerAddress(private val directory: Path) {
     private val file = directory.resolve("server.txt")
