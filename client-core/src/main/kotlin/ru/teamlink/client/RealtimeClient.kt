@@ -16,7 +16,7 @@ import ru.teamlink.shared.api.ApiPaths
 import java.io.IOException
 import kotlin.time.Duration.Companion.seconds
 
-internal sealed interface LiveEvent {
+sealed interface LiveEvent {
     data object Refresh : LiveEvent
     data class Retry(val seconds: Int) : LiveEvent
 }

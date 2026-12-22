@@ -11,7 +11,7 @@ internal fun searchHint(query: String): String? {
     return lengthError("запрос", length, MAX_QUERY_LENGTH)
 }
 
-internal fun messageLengthError(text: String) = lengthError("сообщение", text.trim().length, MAX_MESSAGE_LENGTH)
+fun messageLengthError(text: String) = lengthError("сообщение", text.trim().length, MAX_MESSAGE_LENGTH)
 
 internal fun letterLengthError(body: String) = lengthError("письмо", body.trim().length, MAX_LETTER_LENGTH)
 

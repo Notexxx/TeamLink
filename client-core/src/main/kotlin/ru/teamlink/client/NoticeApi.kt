@@ -16,7 +16,7 @@ import ru.teamlink.shared.dto.Notice
 import ru.teamlink.shared.model.NotificationType
 import kotlin.time.Clock
 
-internal interface NoticeApi {
+interface NoticeApi {
     suspend fun list(session: ClientSession): List<Notice>
     suspend fun mark(session: ClientSession, ids: Set<Long>)
 }

@@ -26,4 +26,5 @@ include(
     ":client-core",
     ":app-manager",
     ":app-executor",
+    ":app-cli",
 )

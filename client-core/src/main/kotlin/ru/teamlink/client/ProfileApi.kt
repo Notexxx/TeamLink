@@ -12,7 +12,7 @@ import ru.teamlink.shared.api.ApiPaths
 import ru.teamlink.shared.dto.PasswordChange
 import ru.teamlink.shared.dto.ProfileChange
 
-internal interface ProfileApi {
+interface ProfileApi {
     suspend fun update(session: ClientSession, request: ProfileChange)
     suspend fun password(session: ClientSession, request: PasswordChange)
 }
