@@ -8,6 +8,7 @@
 client-core/
 app-manager/
 app-executor/
+app-cli/
 docs/
 notes/
 uploads/
