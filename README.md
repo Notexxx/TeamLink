@@ -78,7 +78,7 @@ flowchart LR
 
 ## Консольный клиент
 
-Для сборки нужна JDK 21. Команды для Windows из корня проекта
+Для сборки нужна JDK 21. Команды для Windows из корня проекта:
 
 ```powershell
 .\gradlew.bat :app-cli:installDist
@@ -146,7 +146,7 @@ docker compose -f deploy\docker-compose.yml down
 .\gradlew.bat check
 ```
 
-Выполняет компиляцию всех 5 модулей, проверку стиля **Detekt + ktlint** и модульные/интеграционные тесты (**JUnit 5**, **MockK**, **Testcontainers**). В GitHub Actions тот же чек запускается автоматически на каждый PR и push в `main`.
+Выполняет компиляцию всех 6 модулей, проверку стиля **Detekt + ktlint** и модульные/маршрутные автотесты (**JUnit 5**, **Ktor `testApplication`**, **MockK**; зависимости **Testcontainers** подключены в каталоге версий для будущих интеграционных тестов с PostgreSQL). В GitHub Actions тот же чек запускается автоматически на каждый PR и push в `main`.
 
 ## Проектная документация
 

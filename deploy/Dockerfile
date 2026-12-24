@@ -7,7 +7,7 @@ COPY gradle ./gradle
 COPY shared/build.gradle.kts ./shared/build.gradle.kts
 COPY server/build.gradle.kts ./server/build.gradle.kts
 
-RUN sed -i 's/\r$//' gradlew && chmod +x gradlew && mkdir -p client-core app-manager app-executor
+RUN sed -i 's/\r$//' gradlew && chmod +x gradlew && mkdir -p client-core app-manager app-executor app-cli
 
 COPY shared/src ./shared/src
 COPY server/src ./server/src
